@@ -10,6 +10,8 @@ import {
   Image as ImageIcon,
   Loader2,
   Lock,
+  PlusCircle,
+  RefreshCw,
   SearchCheck,
   ShieldCheck,
   Sparkles,
@@ -19,13 +21,14 @@ import {
   Utensils,
   Wallet,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   type AutographVerifyResult,
   fetchCatalog,
   fetchDemoBalance,
   type HttpTraceEntry,
   provisionDemoAccount,
+  publishCreatorItem,
   type UnlockResult,
   unlockItemWithX402,
   verifyImageAutograph,
@@ -47,11 +50,45 @@ export function App() {
   const [traces, setTraces] = useState<HttpTraceEntry[]>([]);
   const [verifyResult, setVerifyResult] = useState<AutographVerifyResult | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [showStudio, setShowStudio] = useState(false);
+
+  // Creator Studio form state
+  const [title, setTitle] = useState("");
+  const [creatorName, setCreatorName] = useState("Independent Creator");
+  const [summary, setSummary] = useState("");
+  const [kind, setKind] = useState<"photo" | "recipe" | "essay" | "dataset">("photo");
+  const [accessMode, setAccessMode] = useState<"unlock_once" | "pay_per_call">("unlock_once");
+  const [pricingType, setPricingType] = useState<"fixed" | "dutch">("fixed");
+  const [priceUsdc, setPriceUsdc] = useState("0.25");
+  const [floorPriceUsdc, setFloorPriceUsdc] = useState("0.05");
+  const [dropPerHourUsdc, setDropPerHourUsdc] = useState("0.05");
+  const [contentText, setContentText] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
 
   const signer = useMemo(
     () => (demoAccount ? new SessionKeySigner(demoAccount.secretKey) : null),
     [demoAccount],
   );
+
+  // Auto-restore persisted wallet from localStorage on page reload
+  useEffect(() => {
+    const saved = localStorage.getItem("ink402_demo_wallet");
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved) as DemoAccountResponse;
+      if (parsed.address && parsed.secretKey) {
+        setDemoAccount(parsed);
+        setBalanceUsdc(parsed.balanceUsdc);
+        void fetchDemoBalance(parsed.address)
+          .then((bal) => setBalanceUsdc(bal))
+          .catch(() => {
+            // If Testnet reset, user can click Connect again
+          });
+      }
+    } catch {
+      localStorage.removeItem("ink402_demo_wallet");
+    }
+  }, []);
 
   const catalogQuery = useQuery({
     queryKey: ["catalog", demoAccount?.address],
@@ -59,11 +96,12 @@ export function App() {
   });
 
   const startDemoMutation = useMutation({
-    mutationFn: provisionDemoAccount,
+    mutationFn: (fresh: boolean) => provisionDemoAccount(fresh),
     onSuccess: (account) => {
       setErrorBanner(null);
       setDemoAccount(account);
       setBalanceUsdc(account.balanceUsdc);
+      localStorage.setItem("ink402_demo_wallet", JSON.stringify(account));
       setTraces((prev) => [
         {
           id: crypto.randomUUID(),
@@ -72,7 +110,7 @@ export function App() {
           status: 201,
           summary:
             account.fundedBy === "friendbot_plus_treasury"
-              ? `Created REAL 0-XLM Sponsored-Reserve Testnet wallet ${account.address.slice(0, 8)}… funded with ${account.balanceUsdc} USDC`
+              ? `Connected 0-XLM Sponsored-Reserve Testnet wallet ${account.address.slice(0, 8)}… (${account.balanceUsdc} USDC)`
               : `Provisioned Testnet wallet ${account.address.slice(0, 8)}… with ${account.balanceUsdc} USDC`,
           explorerUrl: account.creationExplorerUrl,
         },
@@ -81,6 +119,52 @@ export function App() {
     },
     onError: (err) => setErrorBanner(err.message),
   });
+
+  const publishMutation = useMutation({
+    mutationFn: publishCreatorItem,
+    onSuccess: (created) => {
+      setErrorBanner(null);
+      setTitle("");
+      setSummary("");
+      setContentText("");
+      setUploadFile(null);
+      setShowStudio(false);
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: "POST /api/items",
+          status: 201,
+          summary: `Published "${created.title}" (${created.currentPriceUsdc} USDC, ${created.pricing.type}) to PostgreSQL`,
+        },
+        ...prev,
+      ]);
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
+  function handlePublishSubmit(e: FormEvent) {
+    e.preventDefault();
+    const form = new FormData();
+    form.append("title", title);
+    form.append("creatorName", creatorName);
+    form.append("summary", summary);
+    form.append("kind", kind);
+    form.append("accessMode", accessMode);
+    form.append("pricingType", pricingType);
+    form.append("priceUsdc", priceUsdc);
+    if (pricingType === "dutch") {
+      form.append("floorPriceUsdc", floorPriceUsdc);
+      form.append("dropPerHourUsdc", dropPerHourUsdc);
+    }
+    if (kind === "photo" && uploadFile) {
+      form.append("file", uploadFile);
+    } else {
+      form.append("contentText", contentText);
+    }
+    publishMutation.mutate(form);
+  }
 
   const unlockMutation = useMutation({
     mutationFn: async (slug: string) => {
@@ -165,8 +249,17 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowStudio((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
+            >
+              <PlusCircle className="h-4 w-4 text-amber-400" />
+              {showStudio ? "Close Studio" : "Publish Content"}
+            </button>
+
             {demoAccount ? (
-              <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm">
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-sm">
                 <Wallet className="h-4 w-4 text-emerald-400" />
                 <span className="font-mono text-xs text-slate-300">
                   {demoAccount.address.slice(0, 6)}…{demoAccount.address.slice(-6)}
@@ -174,18 +267,29 @@ export function App() {
                 <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono font-semibold text-emerald-300">
                   {balanceUsdc} USDC
                 </span>
+                <button
+                  type="button"
+                  onClick={() => startDemoMutation.mutate(true)}
+                  disabled={startDemoMutation.isPending}
+                  title="Mint a brand-new 0-XLM Testnet demo wallet"
+                  className="ml-1 cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${startDemoMutation.isPending ? "animate-spin" : ""}`}
+                  />
+                </button>
               </div>
             ) : (
               <button
                 type="button"
-                onClick={() => startDemoMutation.mutate()}
+                onClick={() => startDemoMutation.mutate(false)}
                 disabled={startDemoMutation.isPending}
                 className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
               >
                 <Sparkles className="h-4 w-4" />
                 {startDemoMutation.isPending
-                  ? "Creating 0-XLM Account on Stellar Testnet (~5–10s)…"
-                  : "Try Live Demo (Free 5.00 USDC)"}
+                  ? "Connecting Testnet Wallet…"
+                  : "Connect Testnet Wallet (500 USDC)"}
               </button>
             )}
           </div>
@@ -224,6 +328,205 @@ export function App() {
             </div>
           </div>
         </section>
+
+        {showStudio && (
+          <section className="rounded-2xl border border-amber-400/30 bg-slate-900/80 p-6">
+            <h3 className="mb-1 text-base font-semibold text-amber-300">
+              Creator Studio — Publish New Paywalled Asset (Persisted in PostgreSQL)
+            </h3>
+            <p className="mb-4 text-xs text-slate-400">
+              Upload any PNG/JPEG photo (auto-watermarked preview + 64-bit perceptual Autograph on
+              purchase) or Markdown recipe/essay, set Fixed or Dutch-auction pricing, and start
+              selling on Stellar Testnet immediately.
+            </p>
+            <form onSubmit={handlePublishSubmit} className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor="studio-title" className="text-xs font-medium text-slate-300">
+                  Title
+                </label>
+                <input
+                  id="studio-title"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Midnight Tokyo Street Photo (RAW)"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="studio-creator" className="text-xs font-medium text-slate-300">
+                  Creator Name
+                </label>
+                <input
+                  id="studio-creator"
+                  value={creatorName}
+                  onChange={(e) => setCreatorName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1 md:col-span-2">
+                <label htmlFor="studio-summary" className="text-xs font-medium text-slate-300">
+                  Public Summary
+                </label>
+                <input
+                  id="studio-summary"
+                  required
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  placeholder="What buyers see before paying the HTTP 402 challenge…"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 md:col-span-2">
+                <div className="space-y-1">
+                  <label htmlFor="studio-kind" className="text-xs font-medium text-slate-300">
+                    Media Type
+                  </label>
+                  <select
+                    id="studio-kind"
+                    value={kind}
+                    onChange={(e) =>
+                      setKind(e.target.value as "photo" | "recipe" | "essay" | "dataset")
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                  >
+                    <option value="photo">Photo (PNG/JPEG)</option>
+                    <option value="recipe">Recipe (Markdown)</option>
+                    <option value="essay">Essay / Story</option>
+                    <option value="dataset">JSON Dataset</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="studio-access" className="text-xs font-medium text-slate-300">
+                    Access Mode
+                  </label>
+                  <select
+                    id="studio-access"
+                    value={accessMode}
+                    onChange={(e) =>
+                      setAccessMode(e.target.value as "unlock_once" | "pay_per_call")
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                  >
+                    <option value="unlock_once">Unlock Once (Keep Forever)</option>
+                    <option value="pay_per_call">Pay-Per-Call (API)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="studio-pricing" className="text-xs font-medium text-slate-300">
+                    Pricing Model
+                  </label>
+                  <select
+                    id="studio-pricing"
+                    value={pricingType}
+                    onChange={(e) => setPricingType(e.target.value as "fixed" | "dutch")}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                  >
+                    <option value="fixed">Fixed Price (USDC)</option>
+                    <option value="dutch">Dutch Auction (Decaying)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 md:col-span-2">
+                <div className="space-y-1">
+                  <label htmlFor="studio-price" className="text-xs font-medium text-slate-300">
+                    {pricingType === "dutch" ? "Start Price (USDC)" : "Price (USDC)"}
+                  </label>
+                  <input
+                    id="studio-price"
+                    required
+                    value={priceUsdc}
+                    onChange={(e) => setPriceUsdc(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                  />
+                </div>
+                {pricingType === "dutch" && (
+                  <>
+                    <div className="space-y-1">
+                      <label htmlFor="studio-floor" className="text-xs font-medium text-slate-300">
+                        Floor Price (USDC)
+                      </label>
+                      <input
+                        id="studio-floor"
+                        required
+                        value={floorPriceUsdc}
+                        onChange={(e) => setFloorPriceUsdc(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="studio-drop" className="text-xs font-medium text-slate-300">
+                        Drop / Hour (USDC)
+                      </label>
+                      <input
+                        id="studio-drop"
+                        required
+                        value={dropPerHourUsdc}
+                        onChange={(e) => setDropPerHourUsdc(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {kind === "photo" ? (
+                <div className="space-y-1 md:col-span-2">
+                  <label htmlFor="studio-file" className="text-xs font-medium text-slate-300">
+                    Master Image File (PNG / JPEG)
+                  </label>
+                  <input
+                    id="studio-file"
+                    type="file"
+                    required
+                    accept="image/png,image/jpeg"
+                    onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1 md:col-span-2">
+                  <label htmlFor="studio-content" className="text-xs font-medium text-slate-300">
+                    Paywalled Content Body
+                  </label>
+                  <textarea
+                    id="studio-content"
+                    required
+                    rows={4}
+                    value={contentText}
+                    onChange={(e) => setContentText(e.target.value)}
+                    placeholder="Paste your full secret recipe, essay, or JSON payload…"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 md:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => setShowStudio(false)}
+                  className="cursor-pointer rounded-xl border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={publishMutation.isPending}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
+                >
+                  {publishMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {publishMutation.isPending ? "Publishing…" : "Publish Paywalled Item"}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
 
         {errorBanner && (
           <div

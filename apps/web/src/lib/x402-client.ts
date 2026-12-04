@@ -88,8 +88,8 @@ export async function fetchCatalog(buyer?: string): Promise<CatalogItemPreview[]
   return json.items;
 }
 
-export async function provisionDemoAccount(): Promise<DemoAccountResponse> {
-  const res = await fetch("/api/demo/account", { method: "POST" });
+export async function provisionDemoAccount(fresh = false): Promise<DemoAccountResponse> {
+  const res = await fetch(`/api/demo/account${fresh ? "?fresh=true" : ""}`, { method: "POST" });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({ error: "Failed to provision demo account" }))) as {
       error?: string;
@@ -97,6 +97,21 @@ export async function provisionDemoAccount(): Promise<DemoAccountResponse> {
     throw new Error(err.error ?? "Failed to provision demo account");
   }
   return (await res.json()) as DemoAccountResponse;
+}
+
+export async function publishCreatorItem(form: FormData): Promise<CatalogItemPreview> {
+  const res = await fetch("/api/items", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Failed to publish item" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? `Publish failed (${res.status})`);
+  }
+  const json = (await res.json()) as { item: CatalogItemPreview };
+  return json.item;
 }
 
 export interface AutographVerifyResult {

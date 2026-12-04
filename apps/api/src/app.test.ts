@@ -100,4 +100,33 @@ describe("ink402 x402 API flow", () => {
     expect(verified.verified).toBe(true);
     expect(verified.autograph.buyerAddress).toBe(demo.address);
   });
+
+  it("allows creators to publish a new paywalled item with Dutch auction pricing", async () => {
+    const app = createApp({ mode: "simulated" });
+    const form = new FormData();
+    form.append("title", "Secret Sourdough Crumb Formula");
+    form.append("creatorName", "Baker Alex");
+    form.append("summary", "High-hydration country loaf guide.");
+    form.append("kind", "recipe");
+    form.append("accessMode", "unlock_once");
+    form.append("pricingType", "dutch");
+    form.append("priceUsdc", "2.00");
+    form.append("floorPriceUsdc", "0.50");
+    form.append("dropPerHourUsdc", "0.25");
+    form.append("contentText", "# Sourdough\n80% hydration, 18h cold proof.");
+
+    const createRes = await app.request("/api/items", {
+      method: "POST",
+      body: form,
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      item: { slug: string; currentPriceUsdc: string };
+    };
+    expect(created.item.currentPriceUsdc).toBe("2.00");
+
+    // Newly published item immediately responds with 402 Payment Required
+    const paywallRes = await app.request(`/api/items/${created.item.slug}`);
+    expect(paywallRes.status).toBe(402);
+  });
 });

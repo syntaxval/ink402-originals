@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import io
 import secrets
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image, ImageDraw
 from pydantic import BaseModel
 
 from watermark import DctWatermarkEngine
@@ -38,6 +40,12 @@ class ExtractResponse(BaseModel):
     confidence: float
     crcValid: bool
     blocksSampled: int
+
+
+class PreviewResponse(BaseModel):
+    previewDataUri: str
+    width: int
+    height: int
 
 
 @app.get("/health")
@@ -90,4 +98,41 @@ async def verify_image(file: UploadFile = File(...)) -> ExtractResponse:
         confidence=res.confidence,
         crcValid=res.crc_valid,
         blocksSampled=res.blocks_sampled,
+    )
+
+
+@app.post("/preview/image", response_model=PreviewResponse)
+async def generate_preview(
+    file: UploadFile = File(...),
+    price_usdc: str = Form(default="0.50"),
+) -> PreviewResponse:
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty file upload")
+    try:
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid image: {exc}") from exc
+
+    orig_w, orig_h = img.size
+    preview = img.copy()
+    preview.thumbnail((640, 420), Image.Resampling.LANCZOS)
+    pw, ph = preview.size
+    draw = ImageDraw.Draw(preview, "RGBA")
+    band_h = max(44, ph // 5)
+    y0 = (ph - band_h) // 2
+    draw.rectangle((0, y0, pw, y0 + band_h), fill=(2, 6, 23, 175))
+    draw.text(
+        (24, y0 + band_h // 2 - 6),
+        f"INK402 PREVIEW  -  UNLOCK MASTER FOR {price_usdc} USDC",
+        fill=(254, 240, 138, 245),
+    )
+
+    buf = io.BytesIO()
+    preview.save(buf, format="PNG", optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return PreviewResponse(
+        previewDataUri=f"data:image/png;base64,{b64}",
+        width=orig_w,
+        height=orig_h,
     )

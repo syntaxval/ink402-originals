@@ -42,6 +42,36 @@ export async function stampImageWithSidecar(
   return (await res.json()) as ImageStampResponse;
 }
 
+export interface ImagePreviewResponse {
+  previewDataUri: string;
+  width: number;
+  height: number;
+}
+
+export async function generateImagePreviewWithSidecar(
+  imageBytes: Uint8Array,
+  filename: string,
+  priceUsdc: string,
+): Promise<ImagePreviewResponse> {
+  const form = new FormData();
+  const copy = new Uint8Array(imageBytes.byteLength);
+  copy.set(imageBytes);
+  form.append("file", new Blob([copy]), filename || "upload.png");
+  form.append("price_usdc", priceUsdc);
+
+  const res = await fetch(`${AUTOGRAPH_URL}/preview/image`, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Preview generator failed (${res.status}): ${text}`);
+  }
+  return (await res.json()) as ImagePreviewResponse;
+}
+
 export async function verifyImageWithSidecar(
   imageBytes: Uint8Array,
   filename: string,
