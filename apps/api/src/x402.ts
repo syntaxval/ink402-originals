@@ -1,4 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   calculateCurrentPriceUsdc,
   getStellarExplorerTxUrl,
@@ -14,6 +17,8 @@ import { stampImageWithSidecar } from "./autograph-client.js";
 import type { SeededCatalogItem } from "./catalog.js";
 
 const ENTITLEMENT_SECRET = process.env.ENTITLEMENT_SECRET ?? "ink402-dev-entitlement-secret";
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const AUTOGRAPH_CACHE_DIR = join(__dirname, "../../../.data/autographs");
 
 export interface AutographRecord {
   autographId: string;
@@ -197,8 +202,20 @@ export async function stampContentWithAutographAsync(
   const autographId = fixedAutographId ?? randomBytes(8).toString("hex");
 
   if (item.binaryMaster && item.autographTier === "perceptual") {
+    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.png`);
+    if (fixedAutographId && existsSync(cachePath)) {
+      const cachedBytes = readFileSync(cachePath);
+      return {
+        stampedContent: `data:image/png;base64,${cachedBytes.toString("base64")}`,
+        autographId,
+        autographedSha256: createHash("sha256").update(cachedBytes).digest("hex"),
+      };
+    }
+
     try {
       const res = await stampImageWithSidecar(item.binaryMaster, autographId);
+      mkdirSync(AUTOGRAPH_CACHE_DIR, { recursive: true });
+      writeFileSync(cachePath, Buffer.from(res.imageBase64, "base64"));
       return {
         stampedContent: `data:${res.mimeType};base64,${res.imageBase64}`,
         autographId: res.autographId,
