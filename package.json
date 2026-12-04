@@ -1,0 +1,25 @@
+{
+  "name": "ink402",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Permissionless HTTP 402 content paywalls, forensic Autographs, and Ledger-governed budgets on Stellar",
+  "type": "module",
+  "packageManager": "pnpm@11.28.11",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ink402/api --filter @ink402/web dev",
+    "dev:api": "pnpm --filter @ink402/api dev",
+    "dev:web": "pnpm --filter @ink402/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^22.15.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

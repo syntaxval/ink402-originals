@@ -1,0 +1,153 @@
+import { z } from "zod";
+import { STELLAR_TOKEN_DECIMALS } from "./constants.js";
+
+export const MediaKindSchema = z.enum(["recipe", "photo", "dataset", "audio", "video", "essay"]);
+export type MediaKind = z.infer<typeof MediaKindSchema>;
+
+export const AccessModeSchema = z.enum(["unlock_once", "pay_per_call"]);
+export type AccessMode = z.infer<typeof AccessModeSchema>;
+
+export const PricingRuleSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("fixed"),
+    priceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/, "Invalid USDC amount"),
+  }),
+  z.object({
+    type: z.literal("dutch"),
+    startPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
+    floorPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
+    dropPerHourUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
+    startedAtIso: z.string().datetime(),
+  }),
+]);
+export type PricingRule = z.infer<typeof PricingRuleSchema>;
+
+export const CatalogItemPreviewSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string().min(1),
+  title: z.string().min(1),
+  creatorName: z.string().min(1),
+  creatorAddress: z.string().min(1),
+  kind: MediaKindSchema,
+  accessMode: AccessModeSchema,
+  pricing: PricingRuleSchema,
+  currentPriceUsdc: z.string(),
+  summary: z.string(),
+  previewPayload: z.record(z.string(), z.unknown()),
+  autographTier: z.enum(["metadata", "perceptual"]),
+  unlocked: z.boolean().default(false),
+});
+export type CatalogItemPreview = z.infer<typeof CatalogItemPreviewSchema>;
+
+export const PaymentRequirementSchema = z.object({
+  scheme: z.literal("exact"),
+  network: z.enum(["stellar:testnet", "stellar:pubnet"]),
+  asset: z.string().min(1),
+  amount: z.string().regex(/^\d+$/, "Atomic token units must be an integer string"),
+  amountUsdc: z.string(),
+  payTo: z.string().min(1),
+  maxTimeoutSeconds: z.number().int().positive(),
+  extra: z.object({
+    areFeesSponsored: z.boolean(),
+    itemId: z.string(),
+    accessMode: AccessModeSchema,
+  }),
+});
+export type PaymentRequirement = z.infer<typeof PaymentRequirementSchema>;
+
+export const PaymentRequiredChallengeSchema = z.object({
+  x402Version: z.literal(2),
+  resource: z.object({
+    url: z.string(),
+    description: z.string(),
+    mimeType: z.string(),
+  }),
+  accepts: z.array(PaymentRequirementSchema).min(1),
+});
+export type PaymentRequiredChallenge = z.infer<typeof PaymentRequiredChallengeSchema>;
+
+export const PaymentSignaturePayloadSchema = z.object({
+  x402Version: z.literal(2),
+  scheme: z.literal("exact"),
+  network: z.enum(["stellar:testnet", "stellar:pubnet"]),
+  payer: z.string().min(1),
+  nonce: z.string().min(1),
+  expirationLedger: z.number().int().positive(),
+  signature: z.string().min(1),
+  authEntryHash: z.string().min(1),
+  mode: z.enum(["testnet_live", "testnet_simulated"]),
+});
+export type PaymentSignaturePayload = z.infer<typeof PaymentSignaturePayloadSchema>;
+
+export const PaymentReceiptSchema = z.object({
+  success: z.boolean(),
+  network: z.enum(["stellar:testnet", "stellar:pubnet"]),
+  txHash: z.string().min(1),
+  explorerUrl: z.string().url(),
+  payer: z.string().min(1),
+  payTo: z.string().min(1),
+  amountUsdc: z.string(),
+  settledAtIso: z.string().datetime(),
+  settlementMs: z.number().int().nonnegative(),
+  mode: z.enum(["testnet_live", "testnet_simulated"]),
+  autograph: z.object({
+    autographId: z.string().min(1),
+    originalSha256: z.string().min(1),
+    autographedSha256: z.string().min(1),
+    tier: z.enum(["metadata", "perceptual"]),
+  }),
+});
+export type PaymentReceipt = z.infer<typeof PaymentReceiptSchema>;
+
+export const DemoAccountResponseSchema = z.object({
+  address: z.string().min(1),
+  secretKey: z.string().min(1),
+  balanceUsdc: z.string(),
+  network: z.literal("stellar:testnet"),
+  fundedBy: z.enum(["friendbot_plus_treasury", "demo_sandbox"]),
+});
+export type DemoAccountResponse = z.infer<typeof DemoAccountResponseSchema>;
+
+/**
+ * Convert a decimal USDC string (e.g. "0.50") to 7-decimal Stellar atomic units ("5000000").
+ */
+export function usdcToAtomicUnits(amountUsdc: string): string {
+  const [whole = "0", frac = ""] = amountUsdc.trim().split(".");
+  const paddedFrac = frac.padEnd(STELLAR_TOKEN_DECIMALS, "0").slice(0, STELLAR_TOKEN_DECIMALS);
+  const raw = BigInt(whole) * 10n ** BigInt(STELLAR_TOKEN_DECIMALS) + BigInt(paddedFrac);
+  return raw.toString();
+}
+
+/**
+ * Convert 7-decimal Stellar atomic units back to a trimmed USDC string (minimum 2 decimal places).
+ */
+export function atomicUnitsToUsdc(units: bigint | string): string {
+  const value = typeof units === "string" ? BigInt(units) : units;
+  const scale = 10n ** BigInt(STELLAR_TOKEN_DECIMALS);
+  const whole = value / scale;
+  const frac = (value % scale).toString().padStart(STELLAR_TOKEN_DECIMALS, "0");
+  const trimmed = frac.replace(/0+$/, "");
+  const displayFrac = trimmed.length < 2 ? frac.slice(0, 2) : trimmed;
+  return `${whole.toString()}.${displayFrac}`;
+}
+
+/**
+ * Compute current USDC price for either fixed or Dutch-auction pricing rules.
+ */
+export function calculateCurrentPriceUsdc(rule: PricingRule, now: Date = new Date()): string {
+  if (rule.type === "fixed") {
+    return atomicUnitsToUsdc(usdcToAtomicUnits(rule.priceUsdc));
+  }
+
+  const startUnits = BigInt(usdcToAtomicUnits(rule.startPriceUsdc));
+  const floorUnits = BigInt(usdcToAtomicUnits(rule.floorPriceUsdc));
+  const dropPerHourUnits = BigInt(usdcToAtomicUnits(rule.dropPerHourUsdc));
+
+  const elapsedMs = Math.max(0, now.getTime() - new Date(rule.startedAtIso).getTime());
+  const elapsedHours = BigInt(Math.floor(elapsedMs / 3_600_000));
+  const totalDrop = elapsedHours * dropPerHourUnits;
+  const current = startUnits > totalDrop ? startUnits - totalDrop : 0n;
+  const clamped = current < floorUnits ? floorUnits : current;
+
+  return atomicUnitsToUsdc(clamped);
+}

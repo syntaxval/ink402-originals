@@ -1,0 +1,25 @@
+export const STELLAR_NETWORKS = {
+  testnet: "stellar:testnet",
+  pubnet: "stellar:pubnet",
+} as const;
+
+export type StellarNetworkId = (typeof STELLAR_NETWORKS)[keyof typeof STELLAR_NETWORKS];
+
+export const USDC_CONTRACT_ADDRESSES: Record<StellarNetworkId, string> = {
+  "stellar:testnet": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "stellar:pubnet": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+};
+
+export const STELLAR_TOKEN_DECIMALS = 7;
+
+export const X402_HEADERS = {
+  paymentRequired: "PAYMENT-REQUIRED",
+  paymentSignature: "PAYMENT-SIGNATURE",
+  paymentResponse: "PAYMENT-RESPONSE",
+  entitlementToken: "X-Entitlement-Token",
+} as const;
+
+export function getStellarExplorerTxUrl(network: StellarNetworkId, txHash: string): string {
+  const segment = network === "stellar:pubnet" ? "public" : "testnet";
+  return `https://stellar.expert/explorer/${segment}/tx/${txHash}`;
+}

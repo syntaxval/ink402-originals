@@ -1,0 +1,368 @@
+import type { CatalogItemPreview, DemoAccountResponse } from "@ink402/shared";
+import { SessionKeySigner } from "@ink402/signers";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  CheckCircle2,
+  Code2,
+  Download,
+  Fingerprint,
+  Image as ImageIcon,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  Unlock,
+  Utensils,
+  Wallet,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  fetchCatalog,
+  fetchDemoBalance,
+  type HttpTraceEntry,
+  provisionDemoAccount,
+  type UnlockResult,
+  unlockItemWithX402,
+} from "./lib/x402-client.js";
+
+function KindIcon({ kind }: { kind: CatalogItemPreview["kind"] }) {
+  if (kind === "recipe") return <Utensils className="h-4 w-4 text-amber-400" />;
+  if (kind === "photo") return <ImageIcon className="h-4 w-4 text-sky-400" />;
+  return <Code2 className="h-4 w-4 text-emerald-400" />;
+}
+
+export function App() {
+  const queryClient = useQueryClient();
+  const [demoAccount, setDemoAccount] = useState<DemoAccountResponse | null>(null);
+  const [balanceUsdc, setBalanceUsdc] = useState<string>("0.00");
+  const [entitlements, setEntitlements] = useState<Record<string, string>>({});
+  const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
+  const [traces, setTraces] = useState<HttpTraceEntry[]>([]);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  const signer = useMemo(
+    () => (demoAccount ? new SessionKeySigner(demoAccount.secretKey) : null),
+    [demoAccount],
+  );
+
+  const catalogQuery = useQuery({
+    queryKey: ["catalog", demoAccount?.address],
+    queryFn: () => fetchCatalog(demoAccount?.address),
+  });
+
+  const startDemoMutation = useMutation({
+    mutationFn: provisionDemoAccount,
+    onSuccess: (account) => {
+      setErrorBanner(null);
+      setDemoAccount(account);
+      setBalanceUsdc(account.balanceUsdc);
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: "POST /api/demo/account",
+          status: 201,
+          summary: `Provisioned isolated Testnet wallet ${account.address.slice(0, 8)}... with ${account.balanceUsdc} USDC`,
+        },
+        ...prev,
+      ]);
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
+  const unlockMutation = useMutation({
+    mutationFn: async (slug: string) => {
+      if (!signer || !demoAccount) {
+        throw new Error("Start the Testnet Demo first to provision a free 5.00 USDC wallet.");
+      }
+      const result = await unlockItemWithX402({
+        slug,
+        signer,
+        existingEntitlementToken: entitlements[slug],
+        onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
+      });
+      const latestBalance = await fetchDemoBalance(demoAccount.address);
+      return { slug, result, latestBalance };
+    },
+    onSuccess: ({ slug, result, latestBalance }) => {
+      setErrorBanner(null);
+      setBalanceUsdc(latestBalance);
+      setUnlockedMap((prev) => ({ ...prev, [slug]: result }));
+      if (result.entitlementToken) {
+        setEntitlements((prev) => ({ ...prev, [slug]: result.entitlementToken as string }));
+      }
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
+  function handleDownload(item: CatalogItemPreview, unlocked: UnlockResult) {
+    const ext = item.kind === "photo" ? "svg" : item.kind === "dataset" ? "json" : "md";
+    const blob = new Blob([unlocked.content], { type: unlocked.item.mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${item.slug}-autographed.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur sticky top-0 z-20">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-400/15 text-amber-400 ring-1 ring-amber-400/30">
+              <Fingerprint className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight">ink402</h1>
+              <p className="text-xs text-slate-400">
+                Permissionless HTTP 402 Paywalls &amp; Forensic Autographs on Stellar
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {demoAccount ? (
+              <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm">
+                <Wallet className="h-4 w-4 text-emerald-400" />
+                <span className="font-mono text-xs text-slate-300">
+                  {demoAccount.address.slice(0, 6)}…{demoAccount.address.slice(-6)}
+                </span>
+                <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono font-semibold text-emerald-300">
+                  {balanceUsdc} USDC
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => startDemoMutation.mutate()}
+                disabled={startDemoMutation.isPending}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+              >
+                <Sparkles className="h-4 w-4" />
+                {startDemoMutation.isPending
+                  ? "Funding Testnet Wallet…"
+                  : "Try Live Demo (Free 5.00 USDC)"}
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-8 px-6 py-8">
+        <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 to-slate-950 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/20">
+                Milestone 1 • Stellar Testnet Sandbox
+              </span>
+              <h2 className="text-2xl font-bold tracking-tight">
+                Instant 5-second unlocks for humans &amp; AI agents — zero card fees, zero
+                gatekeepers.
+              </h2>
+              <p className="text-sm text-slate-400">
+                Click <strong className="text-slate-200">Try Live Demo</strong> to mint an isolated
+                Testnet wallet with 5.00 USDC, then unlock any item below to watch the real{" "}
+                <code className="rounded bg-slate-800 px-1.5 py-0.5 text-amber-300">
+                  402 PAYMENT-REQUIRED
+                </code>{" "}
+                → Ed25519 signature → Autograph stamping loop.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                <div className="text-slate-400">Gas Fees</div>
+                <div className="mt-1 font-semibold text-emerald-400">$0 (Sponsored)</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                <div className="text-slate-400">Network</div>
+                <div className="mt-1 font-semibold text-sky-400">Stellar Testnet</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {errorBanner && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
+          >
+            {errorBanner}
+          </div>
+        )}
+
+        <section className="grid gap-6 md:grid-cols-3">
+          {catalogQuery.data?.map((item) => {
+            const unlocked = unlockedMap[item.slug];
+            const previewImage =
+              typeof item.previewPayload.previewDataUri === "string"
+                ? item.previewPayload.previewDataUri
+                : null;
+            const teaser =
+              typeof item.previewPayload.teaser === "string" ? item.previewPayload.teaser : null;
+
+            return (
+              <article
+                key={item.id}
+                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-slate-700"
+              >
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-1 text-xs font-medium capitalize text-slate-300">
+                      <KindIcon kind={item.kind} />
+                      {item.kind}
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-amber-300">
+                      {item.currentPriceUsdc} USDC
+                    </span>
+                  </div>
+
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-100">{item.title}</h3>
+                    <p className="mt-0.5 text-xs text-slate-400">by {item.creatorName}</p>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-slate-300">{item.summary}</p>
+
+                  {previewImage && !unlocked && (
+                    <img
+                      src={previewImage}
+                      alt={item.title}
+                      className="w-full rounded-xl border border-slate-800 object-cover"
+                    />
+                  )}
+
+                  {teaser && !unlocked && (
+                    <blockquote className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs italic text-slate-400">
+                      “{teaser}”
+                    </blockquote>
+                  )}
+
+                  {item.kind === "dataset" && !unlocked && (
+                    <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-emerald-300/80">
+                      {JSON.stringify(item.previewPayload.sampleSchema, null, 2)}
+                    </pre>
+                  )}
+
+                  {unlocked && (
+                    <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                        <CheckCircle2 className="h-4 w-4" />
+                        {unlocked.reusedEntitlement
+                          ? "Re-unlocked via Entitlement (0 USDC)"
+                          : "Unlocked & Autographed!"}
+                      </div>
+
+                      {item.kind === "photo" ? (
+                        <img
+                          src={`data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`}
+                          alt={item.title}
+                          className="w-full rounded-lg border border-emerald-500/20"
+                        />
+                      ) : (
+                        <pre className="max-h-44 overflow-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 whitespace-pre-wrap">
+                          {unlocked.content}
+                        </pre>
+                      )}
+
+                      {unlocked.autograph && (
+                        <div className="space-y-1 rounded-lg bg-slate-950/80 p-2 font-mono text-[10px] text-slate-400">
+                          <div className="flex items-center gap-1 text-amber-300">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            Autograph ID: {unlocked.autograph.autographId}
+                          </div>
+                          <div className="truncate">
+                            Orig SHA-256: {unlocked.autograph.originalSha256}
+                          </div>
+                          <div className="truncate">
+                            Copy SHA-256: {unlocked.autograph.autographedSha256}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-5 flex items-center gap-2 pt-3 border-t border-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => unlockMutation.mutate(item.slug)}
+                    disabled={unlockMutation.isPending}
+                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-white disabled:opacity-60"
+                  >
+                    {unlocked ? (
+                      <Unlock className="h-3.5 w-3.5" />
+                    ) : (
+                      <Lock className="h-3.5 w-3.5" />
+                    )}
+                    {item.accessMode === "pay_per_call"
+                      ? `Call API (${item.currentPriceUsdc} USDC)`
+                      : unlocked
+                        ? "Re-Verify Entitlement (Free)"
+                        : `Unlock for ${item.currentPriceUsdc} USDC`}
+                  </button>
+
+                  {unlocked && (
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(item, unlocked)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                      title="Download autographed file"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+              <Terminal className="h-4 w-4 text-amber-400" />
+              Live HTTP 402 &amp; Stellar Settlement Inspector
+            </h3>
+            <span className="text-xs text-slate-500">{traces.length} events</span>
+          </div>
+
+          {traces.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              Click “Try Live Demo” and unlock an item to inspect the raw HTTP 402 headers and
+              settlement receipts here.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {traces.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-bold ${
+                          entry.status === 402
+                            ? "bg-amber-400/20 text-amber-300"
+                            : "bg-emerald-500/20 text-emerald-300"
+                        }`}
+                      >
+                        {entry.status}
+                      </span>
+                      <span className="text-slate-200">{entry.step}</span>
+                    </div>
+                    <span className="text-[11px] text-slate-500">{entry.timestamp}</span>
+                  </div>
+                  <p className="mt-1 text-slate-400">{entry.summary}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
