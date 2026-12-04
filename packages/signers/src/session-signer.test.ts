@@ -12,10 +12,14 @@ describe("SessionKeySigner", () => {
 
     expect(result.address).toBe(address);
     expect(result.authEntryHashHex).toHaveLength(64);
-    expect(verifyEd25519AuthEntrySignature(address, payload, result.signatureBase64)).toBe(true);
+    expect(await verifyEd25519AuthEntrySignature(address, payload, result.signatureBase64)).toBe(
+      true,
+    );
 
     // Tampered payload must fail verification
     const tampered = new TextEncoder().encode("ink402:banana-cake:1000000:nonce-1");
-    expect(verifyEd25519AuthEntrySignature(address, tampered, result.signatureBase64)).toBe(false);
+    expect(await verifyEd25519AuthEntrySignature(address, tampered, result.signatureBase64)).toBe(
+      false,
+    );
   });
 });

@@ -140,7 +140,7 @@ export function createApp() {
     });
   });
 
-  app.get("/api/items/:slug", (c) => {
+  app.get("/api/items/:slug", async (c) => {
     const item = findCatalogItemBySlug(c.req.param("slug"));
     if (!item) {
       return c.json({ error: "Item not found" }, 404);
@@ -190,7 +190,7 @@ export function createApp() {
     }
 
     // 3. Verify signature, enforce replay protection & balance, settle, stamp Autograph
-    const result = verifyPaymentHeaderAndSettle({
+    const result = await verifyPaymentHeaderAndSettle({
       rawPaymentHeader: paymentHeader,
       item,
       usedNonces,

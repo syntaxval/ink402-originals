@@ -1,4 +1,4 @@
-import { hash, Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { AppSigner, AuthEntrySignatureResult } from "./types.js";
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -18,9 +18,24 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function base64ToBytes(encoded: string): Uint8Array {
+  if (typeof Buffer !== "undefined") {
+    return new Uint8Array(Buffer.from(encoded, "base64"));
+  }
+  const binary = atob(encoded);
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", copy);
+  return new Uint8Array(digest);
+}
+
 /**
  * Ed25519 signer for ephemeral Testnet demo accounts and scoped AI Agent session keys.
- * Uses real Stellar SDK Ed25519 signatures over SHA-256 preimage digests.
+ * Uses pure Web Crypto SHA-256 + Stellar SDK Ed25519 so it works identically in Node and browsers.
  */
 export class SessionKeySigner implements AppSigner {
   readonly kind = "session" as const;
@@ -39,8 +54,9 @@ export class SessionKeySigner implements AppSigner {
   }
 
   async signAuthEntryPayload(payloadBytes: Uint8Array): Promise<AuthEntrySignatureResult> {
-    const digest = hash(Buffer.from(payloadBytes));
-    const sig = this.keypair.sign(digest);
+    const digest = await sha256(payloadBytes);
+    // Stellar SDK accepts Uint8Array at runtime in both Node and browsers
+    const sig = this.keypair.sign(digest as unknown as Buffer);
     return {
       address: this.keypair.publicKey(),
       signatureBase64: bytesToBase64(sig),
@@ -55,16 +71,16 @@ export class SessionKeySigner implements AppSigner {
   }
 }
 
-export function verifyEd25519AuthEntrySignature(
+export async function verifyEd25519AuthEntrySignature(
   address: string,
   payloadBytes: Uint8Array,
   signatureBase64: string,
-): boolean {
+): Promise<boolean> {
   try {
     const keypair = Keypair.fromPublicKey(address);
-    const digest = hash(Buffer.from(payloadBytes));
-    const signature = Buffer.from(signatureBase64, "base64");
-    return keypair.verify(digest, signature);
+    const digest = await sha256(payloadBytes);
+    const signature = base64ToBytes(signatureBase64);
+    return keypair.verify(digest as unknown as Buffer, signature as unknown as Buffer);
   } catch {
     return false;
   }

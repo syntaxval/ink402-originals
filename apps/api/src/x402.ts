@@ -178,14 +178,15 @@ export function stampContentWithAutograph(
   return { stampedContent, autographId, autographedSha256 };
 }
 
-export function verifyPaymentHeaderAndSettle(params: {
+export async function verifyPaymentHeaderAndSettle(params: {
   rawPaymentHeader: string;
   item: SeededCatalogItem;
   usedNonces: Set<string>;
   demoWallets: Map<string, DemoWalletState>;
-}):
+}): Promise<
   | { ok: true; receipt: PaymentReceipt; stampedContent: string; autograph: AutographRecord }
-  | { ok: false; status: 400 | 402 | 409; error: string } {
+  | { ok: false; status: 400 | 402 | 409; error: string }
+> {
   const startedAt = Date.now();
   let parsedJson: unknown;
   try {
@@ -228,7 +229,7 @@ export function verifyPaymentHeaderAndSettle(params: {
     expirationLedger: sigPayload.expirationLedger,
   });
 
-  const validSig = verifyEd25519AuthEntrySignature(
+  const validSig = await verifyEd25519AuthEntrySignature(
     sigPayload.payer,
     messageBytes,
     sigPayload.signature,
