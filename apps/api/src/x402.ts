@@ -159,7 +159,10 @@ export function stampContentWithAutograph(
   const autographId = fixedAutographId ?? randomBytes(8).toString("hex");
 
   let stampedContent: string;
-  if (item.mimeType === "image/svg+xml") {
+  if (item.mimeType.startsWith("image/") && item.fullContent.startsWith("data:")) {
+    // Never append text comments to binary base64 data URIs
+    stampedContent = item.fullContent;
+  } else if (item.mimeType === "image/svg+xml") {
     const metadataComment = `<!-- ink402-autograph id=${autographId} buyer=${buyerAddress} tx=${txHash} -->`;
     stampedContent = item.fullContent.replace("</svg>", `${metadataComment}\n</svg>`);
   } else if (item.mimeType === "application/json") {

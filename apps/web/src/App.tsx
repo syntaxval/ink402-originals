@@ -124,20 +124,28 @@ export function App() {
 
   function handleDownload(item: CatalogItemPreview, unlocked: UnlockResult) {
     const a = document.createElement("a");
+    let blob: Blob;
+    let ext: string;
+
     if (unlocked.content.startsWith("data:")) {
-      const ext = unlocked.item.mimeType === "image/png" ? "png" : "jpg";
-      a.href = unlocked.content;
-      a.download = `${item.slug}-autographed.${ext}`;
-      a.click();
-      return;
+      const commaIdx = unlocked.content.indexOf(",");
+      const base64 = commaIdx >= 0 ? unlocked.content.slice(commaIdx + 1) : unlocked.content;
+      const binary = atob(base64);
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      blob = new Blob([bytes], { type: unlocked.item.mimeType });
+      ext = unlocked.item.mimeType === "image/png" ? "png" : "jpg";
+    } else {
+      blob = new Blob([unlocked.content], { type: unlocked.item.mimeType });
+      ext = item.kind === "photo" ? "svg" : item.kind === "dataset" ? "json" : "md";
     }
-    const ext = item.kind === "photo" ? "svg" : item.kind === "dataset" ? "json" : "md";
-    const blob = new Blob([unlocked.content], { type: unlocked.item.mimeType });
+
     const url = URL.createObjectURL(blob);
     a.href = url;
     a.download = `${item.slug}-autographed.${ext}`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (

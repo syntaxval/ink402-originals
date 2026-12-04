@@ -64,3 +64,33 @@ def test_unwatermarked_image_is_not_false_positive() -> None:
     extracted = engine.extract(master)
     assert extracted.detected is False
     assert extracted.autograph_id is None
+
+
+def test_fastapi_endpoints_roundtrip() -> None:
+    import base64
+    from fastapi.testclient import TestClient
+    from main import app
+
+    client = TestClient(app)
+    assert client.get("/health").status_code == 200
+
+    master = _make_sample_photo()
+    stamp_res = client.post(
+        "/autograph/image",
+        files={"file": ("master.png", master, "image/png")},
+        data={"autograph_id": "0123456789abcdef", "output_format": "PNG"},
+    )
+    assert stamp_res.status_code == 200
+    stamped_json = stamp_res.json()
+    assert stamped_json["autographId"] == "0123456789abcdef"
+
+    stamped_bytes = base64.b64decode(stamped_json["imageBase64"])
+    verify_res = client.post(
+        "/verify/image",
+        files={"file": ("leaked.png", stamped_bytes, "image/png")},
+    )
+    assert verify_res.status_code == 200
+    verified = verify_res.json()
+    assert verified["detected"] is True
+    assert verified["autographId"] == "0123456789abcdef"
+    assert verified["crcValid"] is True

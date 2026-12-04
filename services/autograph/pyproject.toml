@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Forensic perceptual watermarking & dual-SHA256 Autograph sidecar for ink402"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "fastapi>=0.115.0",
+    "fastapi>=0.115.0,<0.120.0",
     "numpy>=2.1.0",
     "pillow>=11.0.0",
     "python-multipart>=0.0.18",
