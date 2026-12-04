@@ -17,6 +17,7 @@ export const X402_HEADERS = {
   paymentSignature: "PAYMENT-SIGNATURE",
   paymentResponse: "PAYMENT-RESPONSE",
   entitlementToken: "X-Entitlement-Token",
+  payerAddress: "X-Payer-Address",
 } as const;
 
 export function getStellarExplorerTxUrl(network: StellarNetworkId, txHash: string): string {

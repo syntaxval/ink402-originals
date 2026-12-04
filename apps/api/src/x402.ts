@@ -212,6 +212,13 @@ export async function verifyPaymentHeaderAndSettle(params: {
       error: "Payment nonce has already been settled (replay blocked)",
     };
   }
+  if (!sigPayload.signature || !sigPayload.authEntryHash) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Missing signature or authEntryHash for simulated mode",
+    };
+  }
 
   const network = STELLAR_NETWORKS.testnet;
   const amountUsdc = calculateCurrentPriceUsdc(params.item.pricing);

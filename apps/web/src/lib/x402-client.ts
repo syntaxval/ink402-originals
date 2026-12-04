@@ -13,6 +13,7 @@ export interface HttpTraceEntry {
   step: string;
   status: number;
   summary: string;
+  explorerUrl?: string;
   headers?: Record<string, string>;
   payload?: unknown;
 }
@@ -89,7 +90,12 @@ export async function fetchCatalog(buyer?: string): Promise<CatalogItemPreview[]
 
 export async function provisionDemoAccount(): Promise<DemoAccountResponse> {
   const res = await fetch("/api/demo/account", { method: "POST" });
-  if (!res.ok) throw new Error("Failed to provision demo account");
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Failed to provision demo account" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to provision demo account");
+  }
   return (await res.json()) as DemoAccountResponse;
 }
 
@@ -108,9 +114,12 @@ export async function unlockItemWithX402(params: {
 }): Promise<UnlockResult> {
   const { slug, signer, existingEntitlementToken, onTrace } = params;
   const now = () => new Date().toLocaleTimeString();
+  const payer = await signer.getAddress();
 
-  // 1. Initial GET (with entitlement token if we already unlocked it once)
-  const initialHeaders: Record<string, string> = {};
+  // 1. Initial GET (passes X-Payer-Address so server can prepare 0-fee inner tx on live Testnet)
+  const initialHeaders: Record<string, string> = {
+    [X402_HEADERS.payerAddress]: payer,
+  };
   if (existingEntitlementToken) {
     initialHeaders[X402_HEADERS.entitlementToken] = existingEntitlementToken;
   }
@@ -149,48 +158,69 @@ export async function unlockItemWithX402(params: {
     throw new Error("Empty payment requirements in 402 challenge");
   }
 
+  const isLive =
+    requirement.extra.mode === "testnet_live" &&
+    Boolean(requirement.extra.unsignedTransactionXdr) &&
+    Boolean(requirement.extra.networkPassphrase);
+
   onTrace({
     id: crypto.randomUUID(),
     timestamp: now(),
     step: `GET /api/items/${slug}`,
     status: 402,
-    summary: `Payment Required: ${requirement.amountUsdc} USDC (gas sponsored on ${requirement.network})`,
+    summary: isLive
+      ? `Payment Required: ${requirement.amountUsdc} USDC • Signing 0-fee inner tx for gasless Stellar Testnet FeeBump…`
+      : `Payment Required: ${requirement.amountUsdc} USDC (${requirement.network})`,
     headers: { [X402_HEADERS.paymentRequired]: `${rawChallenge.slice(0, 44)}...` },
     payload: challenge,
   });
 
-  // 2. Sign Soroban Auth Entry payload with the user's AppSigner
-  const payer = await signer.getAddress();
+  // 2. Sign either the real Stellar Testnet 0-fee inner XDR (live) or canonical auth payload (simulated)
   const nonce = `ink402-${crypto.randomUUID()}`;
-  const expirationLedger = Math.floor(Date.now() / 5000) + 12;
+  const expirationLedger = Math.floor(Date.now() / 5000) + 18;
 
-  const messageBytes = buildCanonicalChallenge({
-    network: requirement.network,
-    asset: requirement.asset,
-    payTo: requirement.payTo,
-    amount: requirement.amount,
-    itemSlug: slug,
-    payer,
-    nonce,
-    expirationLedger,
-  });
+  let encodedSignature: string;
+  if (isLive && requirement.extra.unsignedTransactionXdr && requirement.extra.networkPassphrase) {
+    const signedTransactionXdr = await signer.signTransactionXdr(
+      requirement.extra.unsignedTransactionXdr,
+      requirement.extra.networkPassphrase,
+    );
+    encodedSignature = encodeBase64Json({
+      x402Version: 2 as const,
+      scheme: "exact" as const,
+      network: requirement.network,
+      payer,
+      nonce,
+      expirationLedger,
+      signedTransactionXdr,
+      mode: "testnet_live" as const,
+    });
+  } else {
+    const messageBytes = buildCanonicalChallenge({
+      network: requirement.network,
+      asset: requirement.asset,
+      payTo: requirement.payTo,
+      amount: requirement.amount,
+      itemSlug: slug,
+      payer,
+      nonce,
+      expirationLedger,
+    });
+    const signed = await signer.signAuthEntryPayload(messageBytes);
+    encodedSignature = encodeBase64Json({
+      x402Version: 2 as const,
+      scheme: "exact" as const,
+      network: requirement.network,
+      payer,
+      nonce,
+      expirationLedger,
+      signature: signed.signatureBase64,
+      authEntryHash: signed.authEntryHashHex,
+      mode: "testnet_simulated" as const,
+    });
+  }
 
-  const signed = await signer.signAuthEntryPayload(messageBytes);
-  const signaturePayload = {
-    x402Version: 2 as const,
-    scheme: "exact" as const,
-    network: requirement.network,
-    payer,
-    nonce,
-    expirationLedger,
-    signature: signed.signatureBase64,
-    authEntryHash: signed.authEntryHashHex,
-    mode: "testnet_simulated" as const,
-  };
-
-  const encodedSignature = encodeBase64Json(signaturePayload);
-
-  // 3. Retry the exact same URL with PAYMENT-SIGNATURE header
+  // 3. Retry with PAYMENT-SIGNATURE -> Relayer submits real FeeBumpTransaction (~5s on Testnet!)
   const secondRes = await fetch(`/api/items/${encodeURIComponent(slug)}`, {
     headers: {
       [X402_HEADERS.paymentSignature]: encodedSignature,
@@ -205,12 +235,14 @@ export async function unlockItemWithX402(params: {
   }
 
   const result = (await secondRes.json()) as UnlockResult;
+  const secs = result.receipt ? (result.receipt.settlementMs / 1000).toFixed(1) : "0.0";
   onTrace({
     id: crypto.randomUUID(),
     timestamp: now(),
     step: `GET /api/items/${slug} (+ PAYMENT-SIGNATURE)`,
     status: 200,
-    summary: `Settled ${requirement.amountUsdc} USDC • Autograph #${result.autograph?.autographId.slice(0, 10)}...`,
+    summary: `Settled ${requirement.amountUsdc} USDC on-chain in ${secs}s (FeeBump gasless) • Autograph #${result.autograph?.autographId.slice(0, 10)}…`,
+    explorerUrl: result.receipt?.explorerUrl,
     headers: {
       [X402_HEADERS.paymentSignature]: `${encodedSignature.slice(0, 44)}...`,
     },

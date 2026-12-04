@@ -6,7 +6,7 @@ import { buildAuthChallengeMessage, decodeHeaderJson, encodeHeaderJson } from ".
 
 describe("ink402 x402 API flow", () => {
   it("completes 402 challenge -> signed unlock -> entitlement reuse -> replay block -> autograph verify", async () => {
-    const app = createApp();
+    const app = createApp({ mode: "simulated" });
 
     // 1. Provision an ephemeral Testnet demo wallet (5.00 USDC)
     const demoRes = await app.request("/api/demo/account", { method: "POST" });

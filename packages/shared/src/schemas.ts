@@ -51,6 +51,9 @@ export const PaymentRequirementSchema = z.object({
     areFeesSponsored: z.boolean(),
     itemId: z.string(),
     accessMode: AccessModeSchema,
+    mode: z.enum(["testnet_live", "testnet_simulated"]).optional(),
+    unsignedTransactionXdr: z.string().optional(),
+    networkPassphrase: z.string().optional(),
   }),
 });
 export type PaymentRequirement = z.infer<typeof PaymentRequirementSchema>;
@@ -73,8 +76,9 @@ export const PaymentSignaturePayloadSchema = z.object({
   payer: z.string().min(1),
   nonce: z.string().min(1),
   expirationLedger: z.number().int().positive(),
-  signature: z.string().min(1),
-  authEntryHash: z.string().min(1),
+  signature: z.string().optional(),
+  authEntryHash: z.string().optional(),
+  signedTransactionXdr: z.string().optional(),
   mode: z.enum(["testnet_live", "testnet_simulated"]),
 });
 export type PaymentSignaturePayload = z.infer<typeof PaymentSignaturePayloadSchema>;
@@ -105,6 +109,8 @@ export const DemoAccountResponseSchema = z.object({
   balanceUsdc: z.string(),
   network: z.literal("stellar:testnet"),
   fundedBy: z.enum(["friendbot_plus_treasury", "demo_sandbox"]),
+  creationTxHash: z.string().optional(),
+  creationExplorerUrl: z.string().url().optional(),
 });
 export type DemoAccountResponse = z.infer<typeof DemoAccountResponseSchema>;
 

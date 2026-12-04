@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Code2,
   Download,
+  ExternalLink,
   Fingerprint,
   Image as ImageIcon,
+  Loader2,
   Lock,
   ShieldCheck,
   Sparkles,
@@ -37,6 +39,7 @@ export function App() {
   const [balanceUsdc, setBalanceUsdc] = useState<string>("0.00");
   const [entitlements, setEntitlements] = useState<Record<string, string>>({});
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
+  const [unlockingSlug, setUnlockingSlug] = useState<string | null>(null);
   const [traces, setTraces] = useState<HttpTraceEntry[]>([]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -62,7 +65,11 @@ export function App() {
           timestamp: new Date().toLocaleTimeString(),
           step: "POST /api/demo/account",
           status: 201,
-          summary: `Provisioned isolated Testnet wallet ${account.address.slice(0, 8)}... with ${account.balanceUsdc} USDC`,
+          summary:
+            account.fundedBy === "friendbot_plus_treasury"
+              ? `Created REAL 0-XLM Sponsored-Reserve Testnet wallet ${account.address.slice(0, 8)}… funded with ${account.balanceUsdc} USDC`
+              : `Provisioned Testnet wallet ${account.address.slice(0, 8)}… with ${account.balanceUsdc} USDC`,
+          explorerUrl: account.creationExplorerUrl,
         },
         ...prev,
       ]);
@@ -75,14 +82,19 @@ export function App() {
       if (!signer || !demoAccount) {
         throw new Error("Start the Testnet Demo first to provision a free 5.00 USDC wallet.");
       }
-      const result = await unlockItemWithX402({
-        slug,
-        signer,
-        existingEntitlementToken: entitlements[slug],
-        onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
-      });
-      const latestBalance = await fetchDemoBalance(demoAccount.address);
-      return { slug, result, latestBalance };
+      setUnlockingSlug(slug);
+      try {
+        const result = await unlockItemWithX402({
+          slug,
+          signer,
+          existingEntitlementToken: entitlements[slug],
+          onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
+        });
+        const latestBalance = await fetchDemoBalance(demoAccount.address);
+        return { slug, result, latestBalance };
+      } finally {
+        setUnlockingSlug(null);
+      }
     },
     onSuccess: ({ slug, result, latestBalance }) => {
       setErrorBanner(null);
@@ -143,7 +155,7 @@ export function App() {
               >
                 <Sparkles className="h-4 w-4" />
                 {startDemoMutation.isPending
-                  ? "Funding Testnet Wallet…"
+                  ? "Creating 0-XLM Account on Stellar Testnet (~5–10s)…"
                   : "Try Live Demo (Free 5.00 USDC)"}
               </button>
             )}
@@ -269,9 +281,22 @@ export function App() {
 
                       {unlocked.autograph && (
                         <div className="space-y-1 rounded-lg bg-slate-950/80 p-2 font-mono text-[10px] text-slate-400">
-                          <div className="flex items-center gap-1 text-amber-300">
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                            Autograph ID: {unlocked.autograph.autographId}
+                          <div className="flex items-center justify-between gap-2 text-amber-300">
+                            <span className="flex items-center gap-1">
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Autograph: {unlocked.autograph.autographId.slice(0, 14)}…
+                            </span>
+                            {unlocked.receipt?.explorerUrl && (
+                              <a
+                                href={unlocked.receipt.explorerUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
+                              >
+                                Stellar Expert
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
                           </div>
                           <div className="truncate">
                             Orig SHA-256: {unlocked.autograph.originalSha256}
@@ -292,16 +317,25 @@ export function App() {
                     disabled={unlockMutation.isPending}
                     className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-white disabled:opacity-60"
                   >
-                    {unlocked ? (
-                      <Unlock className="h-3.5 w-3.5" />
+                    {unlockingSlug === item.slug ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Settling on Stellar (~5s)…
+                      </>
                     ) : (
-                      <Lock className="h-3.5 w-3.5" />
+                      <>
+                        {unlocked ? (
+                          <Unlock className="h-3.5 w-3.5" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5" />
+                        )}
+                        {item.accessMode === "pay_per_call"
+                          ? `Call API (${item.currentPriceUsdc} USDC)`
+                          : unlocked
+                            ? "Re-Verify Entitlement (Free)"
+                            : `Unlock for ${item.currentPriceUsdc} USDC`}
+                      </>
                     )}
-                    {item.accessMode === "pay_per_call"
-                      ? `Call API (${item.currentPriceUsdc} USDC)`
-                      : unlocked
-                        ? "Re-Verify Entitlement (Free)"
-                        : `Unlock for ${item.currentPriceUsdc} USDC`}
                   </button>
 
                   {unlocked && (
@@ -356,7 +390,20 @@ export function App() {
                     </div>
                     <span className="text-[11px] text-slate-500">{entry.timestamp}</span>
                   </div>
-                  <p className="mt-1 text-slate-400">{entry.summary}</p>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-slate-400">{entry.summary}</p>
+                    {entry.explorerUrl && (
+                      <a
+                        href={entry.explorerUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
+                      >
+                        View on Stellar Expert
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
