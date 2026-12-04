@@ -104,6 +104,27 @@ export function App() {
     queryFn: () => fetchCatalog(demoAccount?.address),
   });
 
+  // Auto-load owned items from localStorage entitlement tokens on refresh (zero clicks!)
+  useEffect(() => {
+    if (!catalogQuery.data) return;
+    for (const item of catalogQuery.data) {
+      const token = entitlements[item.slug];
+      if (!token || unlockedMap[item.slug] || item.accessMode !== "unlock_once") continue;
+
+      void fetch(`/api/items/${encodeURIComponent(item.slug)}`, {
+        headers: { "X-Entitlement-Token": token },
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as UnlockResult;
+          setUnlockedMap((prev) => (prev[item.slug] ? prev : { ...prev, [item.slug]: data }));
+        })
+        .catch(() => {
+          // Ignore transient fetch errors on auto-restore
+        });
+    }
+  }, [catalogQuery.data, entitlements, unlockedMap]);
+
   const startDemoMutation = useMutation({
     mutationFn: (fresh: boolean) => provisionDemoAccount(fresh),
     onSuccess: (account) => {
@@ -609,7 +630,7 @@ export function App() {
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                         <CheckCircle2 className="h-4 w-4" />
                         {unlocked.reusedEntitlement
-                          ? "Re-unlocked via Entitlement (0 USDC)"
+                          ? "Purchase Verified"
                           : "Unlocked & Autographed!"}
                       </div>
 

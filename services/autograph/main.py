@@ -8,7 +8,7 @@ import secrets
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel
 
 from watermark import DctWatermarkEngine
@@ -117,6 +117,7 @@ async def generate_preview(
     orig_w, orig_h = img.size
     preview = img.copy()
     preview.thumbnail((640, 420), Image.Resampling.LANCZOS)
+    preview = preview.filter(ImageFilter.GaussianBlur(radius=6))
     pw, ph = preview.size
     draw = ImageDraw.Draw(preview, "RGBA")
     band_h = max(44, ph // 5)
