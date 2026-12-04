@@ -156,15 +156,58 @@ export async function fetchDemoBalance(address: string): Promise<string> {
   return json.balanceUsdc;
 }
 
+export async function recoverEntitlementToken(params: {
+  slug: string;
+  signer: SessionKeySigner;
+}): Promise<string | null> {
+  const buyerAddress = await params.signer.getAddress();
+  const timestamp = Date.now();
+  const msg = new TextEncoder().encode(
+    `ink402:recover:${params.slug}:${buyerAddress}:${timestamp}`,
+  );
+  const signed = await params.signer.signAuthEntryPayload(msg);
+
+  const res = await fetch("/api/entitlements/recover", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      itemSlug: params.slug,
+      buyerAddress,
+      timestamp,
+      signature: signed.signatureBase64,
+    }),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { entitlementToken?: string };
+  return json.entitlementToken ?? null;
+}
+
 export async function unlockItemWithX402(params: {
   slug: string;
   signer: SessionKeySigner;
   existingEntitlementToken?: string;
+  knownOwned?: boolean;
   onTrace: (entry: HttpTraceEntry) => void;
 }): Promise<UnlockResult> {
-  const { slug, signer, existingEntitlementToken, onTrace } = params;
+  const { slug, signer, knownOwned, onTrace } = params;
+  let existingEntitlementToken = params.existingEntitlementToken;
   const now = () => new Date().toLocaleTimeString();
   const payer = await signer.getAddress();
+
+  // If Postgres says we already own this item but localStorage lacks the token, recover it for free!
+  if (knownOwned && !existingEntitlementToken) {
+    const recovered = await recoverEntitlementToken({ slug, signer });
+    if (recovered) {
+      existingEntitlementToken = recovered;
+      onTrace({
+        id: crypto.randomUUID(),
+        timestamp: now(),
+        step: "POST /api/entitlements/recover",
+        status: 200,
+        summary: "Recovered Entitlement Token via wallet signature ($0.00 USDC)",
+      });
+    }
+  }
 
   // 1. Initial GET (passes X-Payer-Address so server can prepare 0-fee inner tx on live Testnet)
   const initialHeaders: Record<string, string> = {
@@ -180,6 +223,9 @@ export async function unlockItemWithX402(params: {
 
   if (firstRes.status === 200) {
     const data = (await firstRes.json()) as UnlockResult;
+    if (existingEntitlementToken && !data.entitlementToken) {
+      data.entitlementToken = existingEntitlementToken;
+    }
     onTrace({
       id: crypto.randomUUID(),
       timestamp: now(),

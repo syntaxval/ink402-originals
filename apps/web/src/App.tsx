@@ -70,8 +70,17 @@ export function App() {
     [demoAccount],
   );
 
-  // Auto-restore persisted wallet from localStorage on page reload
+  // Auto-restore persisted wallet & entitlement tokens from localStorage on page reload
   useEffect(() => {
+    const savedTokens = localStorage.getItem("ink402_entitlements");
+    if (savedTokens) {
+      try {
+        setEntitlements(JSON.parse(savedTokens) as Record<string, string>);
+      } catch {
+        localStorage.removeItem("ink402_entitlements");
+      }
+    }
+
     const saved = localStorage.getItem("ink402_demo_wallet");
     if (!saved) return;
     try {
@@ -167,20 +176,21 @@ export function App() {
   }
 
   const unlockMutation = useMutation({
-    mutationFn: async (slug: string) => {
+    mutationFn: async (item: CatalogItemPreview) => {
       if (!signer || !demoAccount) {
-        throw new Error("Start the Testnet Demo first to provision a free 5.00 USDC wallet.");
+        throw new Error("Connect your Testnet wallet first.");
       }
-      setUnlockingSlug(slug);
+      setUnlockingSlug(item.slug);
       try {
         const result = await unlockItemWithX402({
-          slug,
+          slug: item.slug,
           signer,
-          existingEntitlementToken: entitlements[slug],
+          existingEntitlementToken: entitlements[item.slug],
+          knownOwned: item.unlocked,
           onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
         });
         const latestBalance = await fetchDemoBalance(demoAccount.address);
-        return { slug, result, latestBalance };
+        return { slug: item.slug, result, latestBalance };
       } finally {
         setUnlockingSlug(null);
       }
@@ -190,7 +200,11 @@ export function App() {
       setBalanceUsdc(latestBalance);
       setUnlockedMap((prev) => ({ ...prev, [slug]: result }));
       if (result.entitlementToken) {
-        setEntitlements((prev) => ({ ...prev, [slug]: result.entitlementToken as string }));
+        setEntitlements((prev) => {
+          const next = { ...prev, [slug]: result.entitlementToken as string };
+          localStorage.setItem("ink402_entitlements", JSON.stringify(next));
+          return next;
+        });
       }
       void queryClient.invalidateQueries({ queryKey: ["catalog"] });
     },
@@ -649,26 +663,32 @@ export function App() {
                 <div className="mt-5 flex items-center gap-2 pt-3 border-t border-slate-800/80">
                   <button
                     type="button"
-                    onClick={() => unlockMutation.mutate(item.slug)}
+                    onClick={() => unlockMutation.mutate(item)}
                     disabled={unlockMutation.isPending}
-                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-white disabled:opacity-60"
+                    className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${
+                      unlocked || item.unlocked
+                        ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
+                        : "bg-slate-100 text-slate-950 hover:bg-white"
+                    }`}
                   >
                     {unlockingSlug === item.slug ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Settling on Stellar (~5s)…
+                        {unlocked || item.unlocked
+                          ? "Loading Owned Copy (Free)…"
+                          : "Settling on Stellar (~5s)…"}
                       </>
                     ) : (
                       <>
-                        {unlocked ? (
+                        {unlocked || item.unlocked ? (
                           <Unlock className="h-3.5 w-3.5" />
                         ) : (
                           <Lock className="h-3.5 w-3.5" />
                         )}
                         {item.accessMode === "pay_per_call"
                           ? `Call API (${item.currentPriceUsdc} USDC)`
-                          : unlocked
-                            ? "Re-Verify Entitlement (Free)"
+                          : unlocked || item.unlocked
+                            ? "Owned — Open Copy (Free)"
                             : `Unlock for ${item.currentPriceUsdc} USDC`}
                       </>
                     )}
