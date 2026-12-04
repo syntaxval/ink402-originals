@@ -11,6 +11,7 @@ import {
 import { SessionKeySigner } from "@ink402/signers";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { verifyImageWithSidecar } from "./autograph-client.js";
 import { DEMO_CATALOG, findCatalogItemBySlug } from "./catalog.js";
 import { StellarTestnetRelayer } from "./stellar-testnet.js";
 import {
@@ -21,7 +22,7 @@ import {
   decodeHeaderJson,
   type EntitlementRecord,
   encodeHeaderJson,
-  stampContentWithAutograph,
+  stampContentWithAutographAsync,
   verifyEntitlementToken,
   verifyPaymentHeaderAndSettle,
 } from "./x402.js";
@@ -210,10 +211,11 @@ export function createApp(options: CreateAppOptions = {}) {
         const record = entitlements.get(`${item.slug}:${verified.buyerAddress}`);
         if (record) {
           const existingAutograph = autographs.get(record.autographId);
-          const { stampedContent } = stampContentWithAutograph(
+          const { stampedContent } = await stampContentWithAutographAsync(
             item,
             verified.buyerAddress,
             record.txHash,
+            record.autographId,
           );
           return c.json({
             item: {
@@ -300,11 +302,8 @@ export function createApp(options: CreateAppOptions = {}) {
       }
 
       usedNonces.add(payload.nonce);
-      const { stampedContent, autographId, autographedSha256 } = stampContentWithAutograph(
-        item,
-        settled.payer,
-        settled.txHash,
-      );
+      const { stampedContent, autographId, autographedSha256 } =
+        await stampContentWithAutographAsync(item, settled.payer, settled.txHash);
 
       const settledAtIso = new Date().toISOString();
       const autograph: AutographRecord = {
@@ -427,6 +426,29 @@ export function createApp(options: CreateAppOptions = {}) {
     return c.json({
       verified: true,
       autograph: record,
+      explorerUrl: getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, record.txHash),
+    });
+  });
+
+  app.post("/api/autographs/verify-image", async (c) => {
+    const body = await c.req.parseBody();
+    const file = body.file;
+    if (!(file instanceof File)) {
+      return c.json({ error: "Expected multipart form field 'file' with an image" }, 400);
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const extracted = await verifyImageWithSidecar(bytes, file.name);
+    const record = extracted.autographId ? (autographs.get(extracted.autographId) ?? null) : null;
+
+    return c.json({
+      detected: extracted.detected,
+      autographId: extracted.autographId,
+      confidence: extracted.confidence,
+      crcValid: extracted.crcValid,
+      blocksSampled: extracted.blocksSampled,
+      matchedPurchase: record,
+      explorerUrl: record ? getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, record.txHash) : null,
     });
   });
 

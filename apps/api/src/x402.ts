@@ -10,6 +10,7 @@ import {
   usdcToAtomicUnits,
 } from "@ink402/shared";
 import { verifyEd25519AuthEntrySignature } from "@ink402/signers";
+import { stampImageWithSidecar } from "./autograph-client.js";
 import type { SeededCatalogItem } from "./catalog.js";
 
 const ENTITLEMENT_SECRET = process.env.ENTITLEMENT_SECRET ?? "ink402-dev-entitlement-secret";
@@ -152,9 +153,10 @@ export function stampContentWithAutograph(
   item: SeededCatalogItem,
   buyerAddress: string,
   txHash: string,
+  fixedAutographId?: string,
 ): { stampedContent: string; autographId: string; autographedSha256: string } {
-  // Compact 100-bit (25 hex char) forensic autograph ID — designed to fit neural watermark payloads
-  const autographId = randomBytes(13).toString("hex").slice(0, 25);
+  // Compact 64-bit (16 hex char) forensic autograph ID — fits perceptual DCT/neural watermarks
+  const autographId = fixedAutographId ?? randomBytes(8).toString("hex");
 
   let stampedContent: string;
   if (item.mimeType === "image/svg+xml") {
@@ -176,6 +178,39 @@ export function stampContentWithAutograph(
 
   const autographedSha256 = createHash("sha256").update(stampedContent).digest("hex");
   return { stampedContent, autographId, autographedSha256 };
+}
+
+export async function stampContentWithAutographAsync(
+  item: SeededCatalogItem,
+  buyerAddress: string,
+  txHash: string,
+  fixedAutographId?: string,
+): Promise<{
+  stampedContent: string;
+  autographId: string;
+  autographedSha256: string;
+  psnrDb?: number;
+}> {
+  const autographId = fixedAutographId ?? randomBytes(8).toString("hex");
+
+  if (item.binaryMaster && item.autographTier === "perceptual") {
+    try {
+      const res = await stampImageWithSidecar(item.binaryMaster, autographId);
+      return {
+        stampedContent: `data:${res.mimeType};base64,${res.imageBase64}`,
+        autographId: res.autographId,
+        autographedSha256: res.autographedSha256,
+        psnrDb: res.psnrDb,
+      };
+    } catch (err) {
+      console.warn(
+        "[ink402-api] Autograph sidecar unavailable; falling back to unwatermarked master:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  return stampContentWithAutograph(item, buyerAddress, txHash, autographId);
 }
 
 export async function verifyPaymentHeaderAndSettle(params: {

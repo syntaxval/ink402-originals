@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AccessMode, MediaKind, PricingRule } from "@ink402/shared";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const MATTERHORN_MASTER_BYTES = readFileSync(join(__dirname, "../assets/matterhorn-master.png"));
+const MATTERHORN_PREVIEW_BYTES = readFileSync(join(__dirname, "../assets/matterhorn-preview.png"));
 
 export interface SeededCatalogItem {
   id: string;
@@ -15,10 +22,11 @@ export interface SeededCatalogItem {
   autographTier: "metadata" | "perceptual";
   previewPayload: Record<string, unknown>;
   fullContent: string;
+  binaryMaster?: Uint8Array;
   originalSha256: string;
 }
 
-function sha256(content: string): string {
+function sha256(content: string | Uint8Array): string {
   return createHash("sha256").update(content).digest("hex");
 }
 
@@ -36,51 +44,6 @@ const BANANA_CAKE_CONTENT = `# The Legendary Brown-Butter Banana Cake
 
 *Licensed via ink402 on Stellar — happy baking!*
 `;
-
-const ALPINE_PHOTO_FULL_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750">
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="45%" stop-color="#312e81"/>
-      <stop offset="78%" stop-color="#f97316"/>
-      <stop offset="100%" stop-color="#fde68a"/>
-    </linearGradient>
-    <linearGradient id="peakLit" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fff7ed"/>
-      <stop offset="50%" stop-color="#fdba74"/>
-      <stop offset="100%" stop-color="#9a3412"/>
-    </linearGradient>
-    <linearGradient id="peakShadow" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#312e81"/>
-      <stop offset="100%" stop-color="#0f172a"/>
-    </linearGradient>
-  </defs>
-  <rect width="1200" height="750" fill="url(#sky)"/>
-  <circle cx="930" cy="210" r="68" fill="#fef3c7" opacity="0.92"/>
-  <polygon points="0,750 280,380 560,750" fill="#1e1b4b"/>
-  <polygon points="290,750 610,165 960,750" fill="url(#peakShadow)"/>
-  <polygon points="610,165 735,365 650,415 780,530 960,750" fill="url(#peakLit)"/>
-  <polygon points="680,750 980,360 1200,660 1200,750" fill="#0f172a"/>
-  <rect x="0" y="640" width="1200" height="110" fill="#020617" opacity="0.88"/>
-  <text x="48" y="704" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="22" letter-spacing="2">FIRST LIGHT OVER MATTERHORN — UNWATERMARKED EDITORIAL MASTER</text>
-</svg>`;
-
-const ALPINE_PHOTO_PREVIEW_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 375">
-  <defs>
-    <linearGradient id="skyP" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#1e293b"/>
-      <stop offset="60%" stop-color="#4338ca"/>
-      <stop offset="100%" stop-color="#fb923c"/>
-    </linearGradient>
-  </defs>
-  <rect width="600" height="375" fill="url(#skyP)"/>
-  <polygon points="145,375 305,85 480,375" fill="#1e1b4b" opacity="0.9"/>
-  <polygon points="305,85 370,185 325,210 390,265 480,375" fill="#fdba74" opacity="0.65"/>
-  <g opacity="0.28" transform="rotate(-20 300 187)">
-    <text x="60" y="150" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="32">INK402 PREVIEW • LOCKED</text>
-    <text x="100" y="235" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="32">PAY 0.50 USDC TO UNLOCK</text>
-  </g>
-</svg>`;
 
 const STELLAR_DEX_DATASET = JSON.stringify(
   {
@@ -130,23 +93,24 @@ export const DEMO_CATALOG: SeededCatalogItem[] = [
   {
     id: "item-alpine-dawn",
     slug: "alpine-dawn-photo",
-    title: "First Light Over Matterhorn (Editorial Master)",
+    title: "First Light Over Matterhorn (Editorial Master PNG)",
     creatorName: "Lukas Novak — Photojournalist",
     creatorAddress: DEMO_CREATOR_PHOTO,
     kind: "photo",
     accessMode: "unlock_once",
     pricing: { type: "fixed", priceUsdc: "0.50" },
     summary:
-      "Unwatermarked high-res editorial image stamped on unlock with a forensic buyer Autograph ID and dual SHA-256 provenance.",
-    mimeType: "image/svg+xml",
+      "Unwatermarked 960×600 raster PNG stamped on unlock with an invisible 64-bit DCT perceptual Autograph that survives JPEG compression & metadata stripping.",
+    mimeType: "image/png",
     autographTier: "perceptual",
     previewPayload: {
-      previewDataUri: `data:image/svg+xml;utf8,${encodeURIComponent(ALPINE_PHOTO_PREVIEW_SVG)}`,
-      resolution: "1200x750 Master Vector / RAW",
+      previewDataUri: `data:image/png;base64,${MATTERHORN_PREVIEW_BYTES.toString("base64")}`,
+      resolution: "960×600 Lossless PNG Master",
       license: "Commercial & Editorial Single-Buyer License",
     },
-    fullContent: ALPINE_PHOTO_FULL_SVG,
-    originalSha256: sha256(ALPINE_PHOTO_FULL_SVG),
+    fullContent: `data:image/png;base64,${MATTERHORN_MASTER_BYTES.toString("base64")}`,
+    binaryMaster: MATTERHORN_MASTER_BYTES,
+    originalSha256: sha256(MATTERHORN_MASTER_BYTES),
   },
   {
     id: "item-stellar-dex",

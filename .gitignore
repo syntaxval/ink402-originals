@@ -17,6 +17,11 @@ build/
 .data/
 storage/
 
+# Python sidecar
+.venv/
+__pycache__/
+.pytest_cache/
+
 # OS & editor
 .DS_Store
 *.log

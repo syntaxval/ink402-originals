@@ -69,7 +69,7 @@ describe("ink402 x402 API flow", () => {
       autograph: { autographId: string; txHash: string };
     };
     expect(unlocked.content).toContain("Brown-Butter Banana Cake");
-    expect(unlocked.autograph.autographId).toHaveLength(25);
+    expect(unlocked.autograph.autographId).toHaveLength(16);
 
     // 5. Verify balance was deducted (5.00 - 0.10 = 4.90)
     const walletRes = await app.request(`/api/demo/account/${demo.address}`);

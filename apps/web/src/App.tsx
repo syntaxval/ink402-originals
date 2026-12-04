@@ -10,21 +10,25 @@ import {
   Image as ImageIcon,
   Loader2,
   Lock,
+  SearchCheck,
   ShieldCheck,
   Sparkles,
   Terminal,
   Unlock,
+  Upload,
   Utensils,
   Wallet,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
+  type AutographVerifyResult,
   fetchCatalog,
   fetchDemoBalance,
   type HttpTraceEntry,
   provisionDemoAccount,
   type UnlockResult,
   unlockItemWithX402,
+  verifyImageAutograph,
 } from "./lib/x402-client.js";
 
 function KindIcon({ kind }: { kind: CatalogItemPreview["kind"] }) {
@@ -41,6 +45,7 @@ export function App() {
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
   const [unlockingSlug, setUnlockingSlug] = useState<string | null>(null);
   const [traces, setTraces] = useState<HttpTraceEntry[]>([]);
+  const [verifyResult, setVerifyResult] = useState<AutographVerifyResult | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const signer = useMemo(
@@ -108,11 +113,27 @@ export function App() {
     onError: (err) => setErrorBanner(err.message),
   });
 
+  const verifyMutation = useMutation({
+    mutationFn: verifyImageAutograph,
+    onSuccess: (res) => {
+      setErrorBanner(null);
+      setVerifyResult(res);
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
   function handleDownload(item: CatalogItemPreview, unlocked: UnlockResult) {
+    const a = document.createElement("a");
+    if (unlocked.content.startsWith("data:")) {
+      const ext = unlocked.item.mimeType === "image/png" ? "png" : "jpg";
+      a.href = unlocked.content;
+      a.download = `${item.slug}-autographed.${ext}`;
+      a.click();
+      return;
+    }
     const ext = item.kind === "photo" ? "svg" : item.kind === "dataset" ? "json" : "md";
     const blob = new Blob([unlocked.content], { type: unlocked.item.mimeType });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
     a.href = url;
     a.download = `${item.slug}-autographed.${ext}`;
     a.click();
@@ -269,7 +290,11 @@ export function App() {
 
                       {item.kind === "photo" ? (
                         <img
-                          src={`data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`}
+                          src={
+                            unlocked.content.startsWith("data:")
+                              ? unlocked.content
+                              : `data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`
+                          }
                           alt={item.title}
                           className="w-full rounded-lg border border-emerald-500/20"
                         />
@@ -352,6 +377,107 @@ export function App() {
               </article>
             );
           })}
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+              <SearchCheck className="h-4 w-4 text-sky-400" />
+              Forensic Autograph Leak Verifier (“Who Dun It?”)
+            </h3>
+            <span className="text-xs text-slate-400">
+              Survives EXIF stripping &amp; JPEG re-compression
+            </span>
+          </div>
+
+          <p className="mb-4 text-xs text-slate-400">
+            Unlock &amp; download the <strong className="text-slate-200">Matterhorn PNG</strong>{" "}
+            above, optionally open it in Preview and export it as a compressed JPEG with all
+            metadata stripped, then drop it here to extract the hidden 64-bit pixel watermark and
+            trace it back to the buyer&apos;s Stellar transaction.
+          </p>
+
+          <label
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const file = e.dataTransfer.files[0];
+              if (file) verifyMutation.mutate(file);
+            }}
+            className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/70 px-6 py-7 text-center transition hover:border-sky-400/60 hover:bg-slate-950"
+          >
+            {verifyMutation.isPending ? (
+              <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
+            ) : (
+              <Upload className="h-6 w-6 text-slate-400" />
+            )}
+            <span className="text-xs font-medium text-slate-200">
+              {verifyMutation.isPending
+                ? "Scanning 8×8 YCbCr DCT frequency blocks…"
+                : "Drop an image here or click to select (PNG / JPEG)"}
+            </span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) verifyMutation.mutate(file);
+              }}
+            />
+          </label>
+
+          {verifyResult && (
+            <div
+              className={`mt-4 rounded-xl border p-4 font-mono text-xs ${
+                verifyResult.detected
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
+                  : "border-slate-700 bg-slate-950 text-slate-300"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">
+                  {verifyResult.detected
+                    ? `AUTOGRAPH DETECTED • ID: ${verifyResult.autographId}`
+                    : "No valid ink402 perceptual autograph detected"}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Confidence: {(verifyResult.confidence * 100).toFixed(1)}% • CRC-16:{" "}
+                  {verifyResult.crcValid ? "VALID" : "FAIL"} • {verifyResult.blocksSampled} blocks
+                </span>
+              </div>
+
+              {verifyResult.matchedPurchase && (
+                <div className="mt-3 space-y-1 border-t border-emerald-500/20 pt-3 text-[11px]">
+                  <div>
+                    <span className="text-slate-400">Item:</span>{" "}
+                    {verifyResult.matchedPurchase.itemSlug}
+                  </div>
+                  <div className="truncate">
+                    <span className="text-slate-400">Buyer (Leaker) Address:</span>{" "}
+                    <span className="text-amber-300">
+                      {verifyResult.matchedPurchase.buyerAddress}
+                    </span>
+                  </div>
+                  <div className="truncate">
+                    <span className="text-slate-400">Stellar Tx Hash:</span>{" "}
+                    {verifyResult.matchedPurchase.txHash}
+                  </div>
+                  {verifyResult.explorerUrl && (
+                    <a
+                      href={verifyResult.explorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
+                    >
+                      Verify On-Chain Purchase on Stellar Expert
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">

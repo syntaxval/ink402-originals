@@ -99,6 +99,41 @@ export async function provisionDemoAccount(): Promise<DemoAccountResponse> {
   return (await res.json()) as DemoAccountResponse;
 }
 
+export interface AutographVerifyResult {
+  detected: boolean;
+  autographId: string | null;
+  confidence: number;
+  crcValid: boolean;
+  blocksSampled: number;
+  matchedPurchase: {
+    autographId: string;
+    itemSlug: string;
+    creatorAddress: string;
+    buyerAddress: string;
+    txHash: string;
+    originalSha256: string;
+    autographedSha256: string;
+    settledAtIso: string;
+  } | null;
+  explorerUrl: string | null;
+}
+
+export async function verifyImageAutograph(file: File): Promise<AutographVerifyResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/autographs/verify-image", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Verification failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? `Verification failed (${res.status})`);
+  }
+  return (await res.json()) as AutographVerifyResult;
+}
+
 export async function fetchDemoBalance(address: string): Promise<string> {
   const res = await fetch(`/api/demo/account/${encodeURIComponent(address)}`);
   if (!res.ok) throw new Error("Failed to fetch demo balance");

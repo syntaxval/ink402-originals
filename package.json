@@ -7,8 +7,10 @@
   "packageManager": "pnpm@11.28.11",
   "scripts": {
     "dev": "pnpm --parallel --filter @ink402/api --filter @ink402/web dev",
+    "dev:all": "pnpm --parallel run dev:autograph & pnpm dev",
     "dev:api": "pnpm --filter @ink402/api dev",
     "dev:web": "pnpm --filter @ink402/web dev",
+    "dev:autograph": "cd services/autograph && uv run uvicorn main:app --host 127.0.0.1 --port 4021 --reload",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
