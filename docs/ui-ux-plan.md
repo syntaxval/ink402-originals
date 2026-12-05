@@ -16,7 +16,7 @@
 
 ### Row 1 — Minimal Top Navigation Bar
 
-- **Left:** Clean `ink402` wordmark + punchy subtitle (`Tap to unlock · Signed in ink.`) + 2 simple top-level views:
+- **Left:** Clean `ink402` wordmark + punchy subtitle (`Tap in · Signed in ink.`) + 2 simple top-level views:
   - **Discover** (Buyer storefront feed)
   - **Studio** (Creator Experience — Publish, Manage, and **Verify Leak** tucked inside Studio)
 - **Right:**

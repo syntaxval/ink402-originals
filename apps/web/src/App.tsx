@@ -974,7 +974,7 @@ export function App() {
                 <h1 className="text-lg font-semibold leading-tight tracking-tight text-slate-50">
                   ink402
                 </h1>
-                <p className="text-[11px] text-slate-400">Tap to unlock · Signed in ink.</p>
+                <p className="text-[11px] text-slate-400">Tap in · Signed in ink.</p>
               </div>
             </button>
 
