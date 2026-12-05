@@ -395,13 +395,50 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
+  app.get("/llms.txt", async (c) => {
+    await ensureSeeded();
+    const allItems = await store.listItems();
+    const lines = [
+      "# ink402 — Permissionless HTTP 402 Paywalls & Forensic Autographs on Stellar",
+      "",
+      "> Machine-readable discovery index for AI agents and MCP clients.",
+      "> Paywall protocol: HTTP 402 Payment Required (x402 v2) settled on Stellar / Soroban in USDC.",
+      "",
+      "## Endpoints",
+      "- `GET /api/catalog?q=<query>` — Search available paywalled content & previews",
+      "- `GET /api/items/:slug/preview` — Free public preview & current USDC price",
+      "- `GET /api/items/:slug` — Paywalled content (pass `X-Payer-Address` + `X-Signer-Kind: agent-vault` for Ledger-governed BudgetVault spending)",
+      "- `GET /api/budget/:agentAddress` — Check live on-chain Soroban BudgetVault caps & remaining USDC",
+      "- `GET /api/splitter` — Inspect live on-chain Ink402Splitter fee & hard 5% cap",
+      "",
+      "## Available Catalog Items",
+      ...allItems.map(
+        (item) =>
+          `- **${item.slug}** (${item.kind}, ${item.accessMode}, ${calculateCurrentPriceUsdc(item.pricing)} USDC): ${item.title} — ${item.summary}`,
+      ),
+      "",
+    ];
+    return c.text(lines.join("\n"));
+  });
+
   app.get("/api/catalog", async (c) => {
     await ensureSeeded();
     const buyer = c.req.query("buyer");
+    const q = c.req.query("q")?.trim().toLowerCase();
     const allItems = await store.listItems();
+    const filtered = q
+      ? allItems.filter(
+          (item) =>
+            item.title.toLowerCase().includes(q) ||
+            item.summary.toLowerCase().includes(q) ||
+            item.slug.toLowerCase().includes(q) ||
+            item.kind.toLowerCase().includes(q) ||
+            item.creatorName.toLowerCase().includes(q),
+        )
+      : allItems;
     const unlockedSet = new Set(buyer ? await store.listUnlockedSlugs(buyer) : []);
 
-    const items = allItems.map((item) => ({
+    const items = filtered.map((item) => ({
       id: item.id,
       slug: item.slug,
       title: item.title,
