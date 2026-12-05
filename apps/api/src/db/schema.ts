@@ -1,4 +1,13 @@
-import { index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 export const systemAccounts = pgTable("system_accounts", {
   role: text("role").primaryKey(),
@@ -26,6 +35,7 @@ export const items = pgTable(
     originalSha256: text("original_sha256").notNull(),
     contentText: text("content_text"),
     storagePath: text("storage_path"),
+    archived: boolean("archived").default(false).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("items_creator_address_idx").on(table.creatorAddress)],

@@ -24,6 +24,7 @@ export interface SeededCatalogItem {
   fullContent: string;
   binaryMaster?: Uint8Array;
   originalSha256: string;
+  archived?: boolean;
 }
 
 function sha256(content: string | Uint8Array): string {

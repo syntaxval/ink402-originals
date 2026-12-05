@@ -454,6 +454,37 @@ export async function publishCreatorItem(form: FormData): Promise<CatalogItemPre
   return json.item;
 }
 
+export interface StudioItemSummary extends CatalogItemPreview {
+  archived: boolean;
+  salesCount: number;
+  totalRevenueUsdc: string;
+  lastSaleAtIso: string | null;
+}
+
+export async function fetchStudioItems(): Promise<StudioItemSummary[]> {
+  const res = await fetch("/api/studio/items");
+  if (!res.ok) throw new Error("Failed to load Creator Studio items");
+  const json = (await res.json()) as { items: StudioItemSummary[] };
+  return json.items;
+}
+
+export async function updateStudioItem(
+  slug: string,
+  patch: { title?: string; summary?: string; priceUsdc?: string; archived?: boolean },
+): Promise<void> {
+  const res = await fetch(`/api/items/${encodeURIComponent(slug)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Failed to update item" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? `Update failed (${res.status})`);
+  }
+}
+
 export interface AutographVerifyResult {
   mediaType?: "image" | "audio" | "video";
   detected: boolean;

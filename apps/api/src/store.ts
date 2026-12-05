@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AccessMode, MediaKind, PricingRule } from "@ink402/shared";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { DEMO_CATALOG, type SeededCatalogItem } from "./catalog.js";
 import { createDbClient, type Ink402Db } from "./db/client.js";
 import { autographs, entitlements, items, systemAccounts } from "./db/schema.js";
@@ -18,13 +18,28 @@ export interface SystemAccountRecord {
   creationTxHash: string | null;
 }
 
+export interface ItemSalesStats {
+  salesCount: number;
+  totalRevenueUsdc: string;
+  lastSaleAtIso: string | null;
+}
+
+export interface ItemUpdatePatch {
+  title?: string;
+  summary?: string;
+  pricing?: PricingRule;
+  archived?: boolean;
+}
+
 export interface Ink402Store {
   seedDefaultsIfEmpty(): Promise<void>;
   getSystemAccount(role: string): Promise<SystemAccountRecord | null>;
   saveSystemAccount(record: SystemAccountRecord): Promise<void>;
-  listItems(): Promise<SeededCatalogItem[]>;
+  listItems(options?: { includeArchived?: boolean }): Promise<SeededCatalogItem[]>;
   getItemBySlug(slug: string): Promise<SeededCatalogItem | null>;
   createItem(item: SeededCatalogItem): Promise<SeededCatalogItem>;
+  updateItem(slug: string, patch: ItemUpdatePatch): Promise<SeededCatalogItem | null>;
+  getItemSalesStats(): Promise<Record<string, ItemSalesStats>>;
   hasNonce(nonce: string): Promise<boolean>;
   getEntitlement(itemSlug: string, buyerAddress: string): Promise<EntitlementRecord | null>;
   listUnlockedSlugs(buyerAddress: string): Promise<string[]>;
@@ -57,8 +72,10 @@ export class MemoryStore implements Ink402Store {
     this.accounts.set(record.role, record);
   }
 
-  async listItems() {
-    return Array.from(this.itemMap.values());
+  async listItems(options?: { includeArchived?: boolean }) {
+    const all = Array.from(this.itemMap.values());
+    if (options?.includeArchived) return all;
+    return all.filter((item) => !item.archived);
   }
 
   async getItemBySlug(slug: string) {
@@ -68,6 +85,42 @@ export class MemoryStore implements Ink402Store {
   async createItem(item: SeededCatalogItem) {
     this.itemMap.set(item.slug, item);
     return item;
+  }
+
+  async updateItem(slug: string, patch: ItemUpdatePatch) {
+    const existing = this.itemMap.get(slug);
+    if (!existing) return null;
+    const updated: SeededCatalogItem = {
+      ...existing,
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.summary !== undefined ? { summary: patch.summary } : {}),
+      ...(patch.pricing !== undefined ? { pricing: patch.pricing } : {}),
+      ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
+    };
+    this.itemMap.set(slug, updated);
+    return updated;
+  }
+
+  async getItemSalesStats() {
+    const stats: Record<string, { count: number; total: number; last: string | null }> = {};
+    for (const ent of this.entitlementMap.values()) {
+      const entry = stats[ent.itemSlug] ?? { count: 0, total: 0, last: null };
+      entry.count += 1;
+      entry.total += Number(ent.amountUsdc) || 0;
+      if (!entry.last || ent.grantedAtIso > entry.last) {
+        entry.last = ent.grantedAtIso;
+      }
+      stats[ent.itemSlug] = entry;
+    }
+    const out: Record<string, ItemSalesStats> = {};
+    for (const [slug, s] of Object.entries(stats)) {
+      out[slug] = {
+        salesCount: s.count,
+        totalRevenueUsdc: s.total.toFixed(2),
+        lastSaleAtIso: s.last,
+      };
+    }
+    return out;
   }
 
   async hasNonce(nonce: string) {
@@ -141,10 +194,14 @@ export class PostgresStore implements Ink402Store {
       fullContent,
       binaryMaster,
       originalSha256: row.originalSha256,
+      archived: row.archived,
     };
   }
 
   async seedDefaultsIfEmpty() {
+    await this.db.execute(
+      sql`ALTER TABLE items ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false`,
+    );
     mkdirSync(UPLOADS_DIR, { recursive: true });
     for (const item of DEMO_CATALOG) {
       const existing = await this.db
@@ -216,8 +273,14 @@ export class PostgresStore implements Ink402Store {
       });
   }
 
-  async listItems() {
-    const rows = await this.db.select().from(items).orderBy(desc(items.createdAt));
+  async listItems(options?: { includeArchived?: boolean }) {
+    const rows = options?.includeArchived
+      ? await this.db.select().from(items).orderBy(desc(items.createdAt))
+      : await this.db
+          .select()
+          .from(items)
+          .where(eq(items.archived, false))
+          .orderBy(desc(items.createdAt));
     return rows.map((r) => this.rowToCatalogItem(r));
   }
 
@@ -225,6 +288,54 @@ export class PostgresStore implements Ink402Store {
     const rows = await this.db.select().from(items).where(eq(items.slug, slug)).limit(1);
     const row = rows[0];
     return row ? this.rowToCatalogItem(row) : null;
+  }
+
+  async updateItem(slug: string, patch: ItemUpdatePatch) {
+    const setValues: Partial<typeof items.$inferInsert> = {};
+    if (patch.title !== undefined) setValues.title = patch.title;
+    if (patch.summary !== undefined) setValues.summary = patch.summary;
+    if (patch.pricing !== undefined) setValues.pricingJson = patch.pricing;
+    if (patch.archived !== undefined) setValues.archived = patch.archived;
+    if (Object.keys(setValues).length === 0) {
+      return this.getItemBySlug(slug);
+    }
+    const updatedRows = await this.db
+      .update(items)
+      .set(setValues)
+      .where(eq(items.slug, slug))
+      .returning();
+    const row = updatedRows[0];
+    return row ? this.rowToCatalogItem(row) : null;
+  }
+
+  async getItemSalesStats() {
+    const rows = await this.db
+      .select({
+        itemSlug: entitlements.itemSlug,
+        amountUsdc: entitlements.amountUsdc,
+        grantedAt: entitlements.grantedAt,
+      })
+      .from(entitlements);
+    const agg: Record<string, { count: number; total: number; last: string | null }> = {};
+    for (const r of rows) {
+      const entry = agg[r.itemSlug] ?? { count: 0, total: 0, last: null };
+      entry.count += 1;
+      entry.total += Number(r.amountUsdc) || 0;
+      const iso = r.grantedAt.toISOString();
+      if (!entry.last || iso > entry.last) {
+        entry.last = iso;
+      }
+      agg[r.itemSlug] = entry;
+    }
+    const out: Record<string, ItemSalesStats> = {};
+    for (const [slug, s] of Object.entries(agg)) {
+      out[slug] = {
+        salesCount: s.count,
+        totalRevenueUsdc: s.total.toFixed(2),
+        lastSaleAtIso: s.last,
+      };
+    }
+    return out;
   }
 
   async createItem(item: SeededCatalogItem) {
