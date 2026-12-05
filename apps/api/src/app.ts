@@ -82,6 +82,7 @@ export function createApp(options: CreateAppOptions = {}) {
         X402_HEADERS.paymentSignature,
         X402_HEADERS.entitlementToken,
         X402_HEADERS.payerAddress,
+        X402_HEADERS.tipUsdc,
       ],
       exposeHeaders: [
         X402_HEADERS.paymentRequired,
@@ -312,6 +313,20 @@ export function createApp(options: CreateAppOptions = {}) {
         return c.json({ error: `Invalid Dutch pricing: ${parsed.error.issues[0]?.message}` }, 400);
       }
       pricing = parsed.data;
+    } else if (pricingType === "pwyw") {
+      const suggestedPriceUsdc =
+        typeof body.suggestedPriceUsdc === "string" && body.suggestedPriceUsdc.trim()
+          ? body.suggestedPriceUsdc.trim()
+          : priceUsdc;
+      const parsed = PricingRuleSchema.safeParse({
+        type: "pwyw",
+        minPriceUsdc: priceUsdc,
+        suggestedPriceUsdc,
+      });
+      if (!parsed.success) {
+        return c.json({ error: `Invalid PWYW pricing: ${parsed.error.issues[0]?.message}` }, 400);
+      }
+      pricing = parsed.data;
     } else {
       const parsed = PricingRuleSchema.safeParse({ type: "fixed", priceUsdc });
       if (!parsed.success) {
@@ -475,14 +490,19 @@ export function createApp(options: CreateAppOptions = {}) {
       const challenge = buildPaymentRequiredChallenge(item, c.req.url);
       const accept = challenge.accepts[0];
 
+      const rawTip = c.req.header(X402_HEADERS.tipUsdc)?.trim();
+      const tipUsdc = rawTip && /^\d+(\.\d{1,7})?$/.test(rawTip) ? rawTip : "0.00";
+
       if (mode === "live" && relayer && accept) {
         const payerAddress = c.req.header(X402_HEADERS.payerAddress);
         accept.extra.mode = "testnet_live";
+        accept.extra.tipUsdc = tipUsdc;
         if (payerAddress?.startsWith("C")) {
           const built = await relayer.buildPasskeyAuthChallenge({
             smartAccountAddress: payerAddress,
             creatorSlug: item.slug,
             amountUsdc: accept.amountUsdc,
+            tipUsdc,
             creatorSlugs: seededSlugs,
           });
           accept.payTo = built.payTo;
@@ -502,6 +522,7 @@ export function createApp(options: CreateAppOptions = {}) {
             buyerAddress: payerAddress,
             creatorSlug: item.slug,
             amountUsdc: accept.amountUsdc,
+            tipUsdc,
             creatorSlugs: seededSlugs,
           });
           accept.payTo = built.payTo;

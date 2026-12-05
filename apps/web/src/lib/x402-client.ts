@@ -255,9 +255,10 @@ export async function unlockItemWithX402(params: {
   signer: SessionKeySigner | PasskeySigner;
   existingEntitlementToken?: string;
   knownOwned?: boolean;
+  tipUsdc?: string;
   onTrace: (entry: HttpTraceEntry) => void;
 }): Promise<UnlockResult> {
-  const { slug, signer, knownOwned, onTrace } = params;
+  const { slug, signer, knownOwned, tipUsdc, onTrace } = params;
   let existingEntitlementToken = params.existingEntitlementToken;
   const now = () => new Date().toLocaleTimeString();
   const payer = await signer.getAddress();
@@ -283,6 +284,9 @@ export async function unlockItemWithX402(params: {
   };
   if (existingEntitlementToken) {
     initialHeaders[X402_HEADERS.entitlementToken] = existingEntitlementToken;
+  }
+  if (tipUsdc && Number(tipUsdc) > 0) {
+    initialHeaders[X402_HEADERS.tipUsdc] = tipUsdc;
   }
 
   const firstRes = await fetch(`/api/items/${encodeURIComponent(slug)}`, {
@@ -334,6 +338,11 @@ export async function unlockItemWithX402(params: {
     Boolean(requirement.extra.unsignedTransactionXdr) &&
     Boolean(requirement.extra.networkPassphrase);
 
+  const tipNote =
+    requirement.extra.tipUsdc && Number(requirement.extra.tipUsdc) > 0
+      ? ` + ${requirement.extra.tipUsdc} tip (0% fee)`
+      : "";
+
   const splitNote =
     requirement.extra.splitterContractId &&
     requirement.extra.creatorAmountUsdc &&
@@ -347,9 +356,9 @@ export async function unlockItemWithX402(params: {
     step: `GET /api/items/${slug}`,
     status: 402,
     summary: isPasskeyLive
-      ? `Payment Required: ${requirement.amountUsdc} USDC${splitNote} • Prompting Touch ID / Passkey (secp256r1)…`
+      ? `Payment Required: ${requirement.amountUsdc} USDC${tipNote}${splitNote} • Prompting Touch ID / Passkey (secp256r1)…`
       : isLive
-        ? `Payment Required: ${requirement.amountUsdc} USDC${splitNote} • Signing gasless Soroban FeeBump…`
+        ? `Payment Required: ${requirement.amountUsdc} USDC${tipNote}${splitNote} • Signing gasless Soroban FeeBump…`
         : `Payment Required: ${requirement.amountUsdc} USDC (${requirement.network})`,
     headers: { [X402_HEADERS.paymentRequired]: `${rawChallenge.slice(0, 44)}...` },
     payload: challenge,
@@ -446,7 +455,7 @@ export async function unlockItemWithX402(params: {
   const result = (await secondRes.json()) as UnlockResult;
   const secs = result.receipt ? (result.receipt.settlementMs / 1000).toFixed(1) : "0.0";
   const settledSplit = result.receipt?.split
-    ? ` (Soroban split: ${result.receipt.split.creatorAmountUsdc} creator + ${result.receipt.split.feeAmountUsdc} treasury)`
+    ? ` (Soroban split: ${result.receipt.split.creatorAmountUsdc} creator${Number(result.receipt.split.tipUsdc) > 0 ? ` incl. ${result.receipt.split.tipUsdc} tip` : ""} + ${result.receipt.split.feeAmountUsdc} treasury)`
     : " (FeeBump gasless)";
   onTrace({
     id: crypto.randomUUID(),

@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   Fingerprint,
+  Heart,
   Image as ImageIcon,
   Loader2,
   Lock,
@@ -43,6 +44,22 @@ function KindIcon({ kind }: { kind: CatalogItemPreview["kind"] }) {
   return <Code2 className="h-4 w-4 text-emerald-400" />;
 }
 
+function getEffectiveTipUsdc(item: CatalogItemPreview, tipBySlug: Record<string, string>): string {
+  const manual = tipBySlug[item.slug];
+  if (manual !== undefined) {
+    const trimmed = manual.trim();
+    if (!trimmed || !/^\d+(\.\d{1,7})?$/.test(trimmed)) return "0";
+    return Number(trimmed) > 0 ? trimmed : "0";
+  }
+  if (item.pricing.type === "pwyw") {
+    const diff = Number(item.pricing.suggestedPriceUsdc) - Number(item.pricing.minPriceUsdc);
+    if (Number.isFinite(diff) && diff > 0) {
+      return diff.toFixed(2);
+    }
+  }
+  return "0";
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const [demoAccount, setDemoAccount] = useState<DemoAccountResponse | null>(null);
@@ -63,10 +80,12 @@ export function App() {
   const [summary, setSummary] = useState("");
   const [kind, setKind] = useState<"photo" | "recipe" | "essay" | "dataset">("photo");
   const [accessMode, setAccessMode] = useState<"unlock_once" | "pay_per_call">("unlock_once");
-  const [pricingType, setPricingType] = useState<"fixed" | "dutch">("fixed");
+  const [pricingType, setPricingType] = useState<"fixed" | "dutch" | "pwyw">("fixed");
   const [priceUsdc, setPriceUsdc] = useState("0.25");
+  const [suggestedPriceUsdc, setSuggestedPriceUsdc] = useState("1.00");
   const [floorPriceUsdc, setFloorPriceUsdc] = useState("0.05");
   const [dropPerHourUsdc, setDropPerHourUsdc] = useState("0.05");
+  const [tipBySlug, setTipBySlug] = useState<Record<string, string>>({});
   const [contentText, setContentText] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
@@ -249,6 +268,8 @@ export function App() {
     if (pricingType === "dutch") {
       form.append("floorPriceUsdc", floorPriceUsdc);
       form.append("dropPerHourUsdc", dropPerHourUsdc);
+    } else if (pricingType === "pwyw") {
+      form.append("suggestedPriceUsdc", suggestedPriceUsdc);
     }
     if (kind === "photo" && uploadFile) {
       form.append("file", uploadFile);
@@ -265,11 +286,13 @@ export function App() {
       }
       setUnlockingSlug(item.slug);
       try {
+        const selectedTip = getEffectiveTipUsdc(item, tipBySlug);
         const result = await unlockItemWithX402({
           slug: item.slug,
           signer,
           existingEntitlementToken: entitlements[item.slug],
           knownOwned: item.unlocked,
+          tipUsdc: selectedTip,
           onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
         });
         const latestBalance = await fetchDemoBalance(activeAddress);
@@ -591,10 +614,11 @@ export function App() {
                   <select
                     id="studio-pricing"
                     value={pricingType}
-                    onChange={(e) => setPricingType(e.target.value as "fixed" | "dutch")}
+                    onChange={(e) => setPricingType(e.target.value as "fixed" | "dutch" | "pwyw")}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
                   >
                     <option value="fixed">Fixed Price (USDC)</option>
+                    <option value="pwyw">Pay-What-You-Want (Min + Tip)</option>
                     <option value="dutch">Dutch Auction (Decaying)</option>
                   </select>
                 </div>
@@ -603,7 +627,11 @@ export function App() {
               <div className="grid grid-cols-3 gap-2 md:col-span-2">
                 <div className="space-y-1">
                   <label htmlFor="studio-price" className="text-xs font-medium text-slate-300">
-                    {pricingType === "dutch" ? "Start Price (USDC)" : "Price (USDC)"}
+                    {pricingType === "dutch"
+                      ? "Start Price (USDC)"
+                      : pricingType === "pwyw"
+                        ? "Minimum Price (USDC)"
+                        : "Price (USDC)"}
                   </label>
                   <input
                     id="studio-price"
@@ -613,6 +641,23 @@ export function App() {
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
                   />
                 </div>
+                {pricingType === "pwyw" && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="studio-suggested"
+                      className="text-xs font-medium text-slate-300"
+                    >
+                      Suggested Total (USDC)
+                    </label>
+                    <input
+                      id="studio-suggested"
+                      required
+                      value={suggestedPriceUsdc}
+                      onChange={(e) => setSuggestedPriceUsdc(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                    />
+                  </div>
+                )}
                 {pricingType === "dutch" && (
                   <>
                     <div className="space-y-1">
@@ -819,8 +864,11 @@ export function App() {
                           {unlocked.receipt?.split && (
                             <div className="flex items-center justify-between gap-2 pt-1 text-violet-300 border-t border-slate-800/80">
                               <span className="truncate">
-                                Split: {unlocked.receipt.split.creatorAmountUsdc} creator +{" "}
-                                {unlocked.receipt.split.feeAmountUsdc} treasury (
+                                Split: {unlocked.receipt.split.creatorAmountUsdc} creator
+                                {Number(unlocked.receipt.split.tipUsdc) > 0
+                                  ? ` (incl. ${unlocked.receipt.split.tipUsdc} tip, 0% fee)`
+                                  : ""}{" "}
+                                + {unlocked.receipt.split.feeAmountUsdc} treasury (
                                 {(unlocked.receipt.split.feeBps / 100).toFixed(1)}%)
                               </span>
                               <a
@@ -840,7 +888,55 @@ export function App() {
                   )}
                 </div>
 
-                <div className="mt-5 flex items-center gap-2 pt-3 border-t border-slate-800/80">
+                {(!item.unlocked || item.accessMode === "pay_per_call") && (
+                  <div className="mt-4 space-y-1.5 rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-medium text-rose-300">
+                        <Heart className="h-3 w-3" />
+                        {item.pricing.type === "pwyw"
+                          ? `Pay-What-You-Want (min ${item.currentPriceUsdc})`
+                          : "Optional Fan Tip"}
+                      </span>
+                      <span className="text-[10px] text-slate-400">100% creator · 0% fee</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {["0", "0.50", "1.00", "5.00"].map((preset) => {
+                        const activeTip = getEffectiveTipUsdc(item, tipBySlug);
+                        const isSelected = Number(activeTip) === Number(preset);
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setTipBySlug((prev) => ({ ...prev, [item.slug]: preset }))
+                            }
+                            className={`cursor-pointer rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition ${
+                              isSelected
+                                ? "bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50"
+                                : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                            }`}
+                          >
+                            {preset === "0" ? "No tip" : `+$${preset}`}
+                          </button>
+                        );
+                      })}
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={`Custom tip in USDC for ${item.title}`}
+                        placeholder="Custom"
+                        value={tipBySlug[item.slug] ?? ""}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/[^0-9.]/g, "");
+                          setTipBySlug((prev) => ({ ...prev, [item.slug]: val }));
+                        }}
+                        className="w-16 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-800/80">
                   {unlocked && item.accessMode === "unlock_once" ? (
                     <button
                       type="button"
@@ -877,10 +973,14 @@ export function App() {
                               <Lock className="h-3.5 w-3.5" />
                             )}
                             {item.accessMode === "pay_per_call"
-                              ? `Call API (${item.currentPriceUsdc} USDC)`
+                              ? Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
+                                ? `Call API (${item.currentPriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                : `Call API (${item.currentPriceUsdc} USDC)`
                               : item.unlocked
                                 ? "Owned — Open Copy (Free)"
-                                : `Unlock for ${item.currentPriceUsdc} USDC`}
+                                : Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
+                                  ? `Unlock (${item.currentPriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                  : `Unlock for ${item.currentPriceUsdc} USDC`}
                           </>
                         )}
                       </button>

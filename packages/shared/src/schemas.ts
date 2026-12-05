@@ -19,6 +19,11 @@ export const PricingRuleSchema = z.discriminatedUnion("type", [
     dropPerHourUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
     startedAtIso: z.string().datetime(),
   }),
+  z.object({
+    type: z.literal("pwyw"),
+    minPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/, "Invalid minimum USDC amount"),
+    suggestedPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/, "Invalid suggested USDC amount"),
+  }),
 ]);
 export type PricingRule = z.infer<typeof PricingRuleSchema>;
 
@@ -59,6 +64,7 @@ export const PaymentRequirementSchema = z.object({
     feeBps: z.number().int().nonnegative().optional(),
     creatorAmountUsdc: z.string().optional(),
     feeAmountUsdc: z.string().optional(),
+    tipUsdc: z.string().optional(),
     authScheme: z.enum(["feebump_tx", "soroban_passkey_auth"]).optional(),
     authEntryXdr: z.string().optional(),
     authEntryHashHex: z.string().optional(),
@@ -172,6 +178,9 @@ export function atomicUnitsToUsdc(units: bigint | string): string {
 export function calculateCurrentPriceUsdc(rule: PricingRule, now: Date = new Date()): string {
   if (rule.type === "fixed") {
     return atomicUnitsToUsdc(usdcToAtomicUnits(rule.priceUsdc));
+  }
+  if (rule.type === "pwyw") {
+    return atomicUnitsToUsdc(usdcToAtomicUnits(rule.minPriceUsdc));
   }
 
   const startUnits = BigInt(usdcToAtomicUnits(rule.startPriceUsdc));
