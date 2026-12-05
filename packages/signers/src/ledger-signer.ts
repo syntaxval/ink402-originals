@@ -9,9 +9,9 @@ const HID_CHANNEL_LO = 0x01;
 const HID_TAG_APDU = 0x05;
 
 const CLA_STELLAR = 0xe0;
-const INS_GET_APP_CONFIGURATION = 0x01;
 const INS_GET_PUBLIC_KEY = 0x02;
 const INS_SIGN_TX = 0x04;
+const INS_GET_APP_CONFIGURATION = 0x06;
 const INS_SIGN_TX_HASH = 0x08;
 
 const P1_FIRST_APDU = 0x00;
