@@ -5,7 +5,53 @@ import {
   type PaymentRequiredChallenge,
   X402_HEADERS,
 } from "@ink402/shared";
-import type { SessionKeySigner } from "@ink402/signers";
+import { createPasskeyCredential, PasskeySigner, type SessionKeySigner } from "@ink402/signers";
+
+export interface PasskeyWalletState {
+  kind: "passkey";
+  contractId: string;
+  explorerUrl: string;
+  credentialId: string;
+  balanceUsdc: string;
+  deployTxHash?: string;
+  deployExplorerUrl?: string;
+  rpId: string;
+}
+
+export async function provisionPasskeyWallet(): Promise<PasskeyWalletState> {
+  const cfgRes = await fetch("/api/passkey/config");
+  const cfg = (cfgRes.ok ? await cfgRes.json() : { rpId: "localhost", rpName: "ink402" }) as {
+    rpId: string;
+    rpName: string;
+  };
+
+  const created = await createPasskeyCredential({
+    rpId: cfg.rpId,
+    rpName: cfg.rpName,
+    userName: `ink402-user-${Date.now().toString(36)}`,
+    displayName: "ink402 Passkey Smart Account",
+  });
+
+  const res = await fetch("/api/passkey/account", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      credentialId: created.credentialIdBase64Url,
+      publicKeyHex: created.publicKeyHex,
+    }),
+  });
+  if (!res.ok) {
+    const err = (await res
+      .json()
+      .catch(() => ({ error: "Failed to deploy Passkey Smart Account" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? `Passkey deployment failed (${res.status})`);
+  }
+
+  const deployed = (await res.json()) as Omit<PasskeyWalletState, "kind">;
+  return { kind: "passkey", ...deployed };
+}
 
 export interface SplitterStatus {
   active: boolean;
@@ -206,7 +252,7 @@ export async function recoverEntitlementToken(params: {
 
 export async function unlockItemWithX402(params: {
   slug: string;
-  signer: SessionKeySigner;
+  signer: SessionKeySigner | PasskeySigner;
   existingEntitlementToken?: string;
   knownOwned?: boolean;
   onTrace: (entry: HttpTraceEntry) => void;
@@ -217,7 +263,7 @@ export async function unlockItemWithX402(params: {
   const payer = await signer.getAddress();
 
   // If Postgres says we already own this item but localStorage lacks the token, recover it for free!
-  if (knownOwned && !existingEntitlementToken) {
+  if (knownOwned && !existingEntitlementToken && !(signer instanceof PasskeySigner)) {
     const recovered = await recoverEntitlementToken({ slug, signer });
     if (recovered) {
       existingEntitlementToken = recovered;
@@ -276,6 +322,13 @@ export async function unlockItemWithX402(params: {
     throw new Error("Empty payment requirements in 402 challenge");
   }
 
+  const isPasskeyLive =
+    requirement.extra.mode === "testnet_live" &&
+    requirement.extra.authScheme === "soroban_passkey_auth" &&
+    Boolean(requirement.extra.authEntryXdr) &&
+    Boolean(requirement.extra.authEntryHashHex) &&
+    signer instanceof PasskeySigner;
+
   const isLive =
     requirement.extra.mode === "testnet_live" &&
     Boolean(requirement.extra.unsignedTransactionXdr) &&
@@ -293,19 +346,48 @@ export async function unlockItemWithX402(params: {
     timestamp: now(),
     step: `GET /api/items/${slug}`,
     status: 402,
-    summary: isLive
-      ? `Payment Required: ${requirement.amountUsdc} USDC${splitNote} • Signing gasless Soroban FeeBump…`
-      : `Payment Required: ${requirement.amountUsdc} USDC (${requirement.network})`,
+    summary: isPasskeyLive
+      ? `Payment Required: ${requirement.amountUsdc} USDC${splitNote} • Prompting Touch ID / Passkey (secp256r1)…`
+      : isLive
+        ? `Payment Required: ${requirement.amountUsdc} USDC${splitNote} • Signing gasless Soroban FeeBump…`
+        : `Payment Required: ${requirement.amountUsdc} USDC (${requirement.network})`,
     headers: { [X402_HEADERS.paymentRequired]: `${rawChallenge.slice(0, 44)}...` },
     payload: challenge,
   });
 
-  // 2. Sign either the real Stellar Testnet 0-fee inner XDR (live) or canonical auth payload (simulated)
+  // 2. Sign via WebAuthn Passkey (secp256r1), FeeBump inner tx (Ed25519), or simulated auth
   const nonce = `ink402-${crypto.randomUUID()}`;
-  const expirationLedger = Math.floor(Date.now() / 5000) + 18;
+  const expirationLedger =
+    requirement.extra.signatureExpirationLedger ?? Math.floor(Date.now() / 5000) + 18;
 
   let encodedSignature: string;
-  if (isLive && requirement.extra.unsignedTransactionXdr && requirement.extra.networkPassphrase) {
+  if (
+    isPasskeyLive &&
+    signer instanceof PasskeySigner &&
+    requirement.extra.authEntryXdr &&
+    requirement.extra.authEntryHashHex
+  ) {
+    const webauthn = await signer.signSorobanAuthHash(
+      requirement.extra.authEntryHashHex,
+      requirement.extra.rpId ?? "localhost",
+    );
+    encodedSignature = encodeBase64Json({
+      x402Version: 2 as const,
+      scheme: "exact" as const,
+      network: requirement.network,
+      payer,
+      nonce,
+      expirationLedger,
+      authEntryXdr: requirement.extra.authEntryXdr,
+      webauthn,
+      mode: "testnet_live" as const,
+    });
+  } else if (
+    isLive &&
+    !(signer instanceof PasskeySigner) &&
+    requirement.extra.unsignedTransactionXdr &&
+    requirement.extra.networkPassphrase
+  ) {
     const signedTransactionXdr = await signer.signTransactionXdr(
       requirement.extra.unsignedTransactionXdr,
       requirement.extra.networkPassphrase,
@@ -320,7 +402,7 @@ export async function unlockItemWithX402(params: {
       signedTransactionXdr,
       mode: "testnet_live" as const,
     });
-  } else {
+  } else if (!(signer instanceof PasskeySigner)) {
     const messageBytes = buildCanonicalChallenge({
       network: requirement.network,
       asset: requirement.asset,
@@ -343,6 +425,8 @@ export async function unlockItemWithX402(params: {
       authEntryHash: signed.authEntryHashHex,
       mode: "testnet_simulated" as const,
     });
+  } else {
+    throw new Error("Passkey Smart Account requires live Stellar Testnet mode");
   }
 
   // 3. Retry with PAYMENT-SIGNATURE -> Relayer submits real FeeBumpTransaction (~5s on Testnet!)

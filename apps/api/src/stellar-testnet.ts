@@ -1,12 +1,15 @@
+import { createHash } from "node:crypto";
 import {
   atomicUnitsToUsdc,
   getStellarExplorerContractUrl,
+  getStellarExplorerTxUrl,
   STELLAR_NETWORKS,
   usdcToAtomicUnits,
 } from "@ink402/shared";
 import {
   Address,
   Asset,
+  authorizeEntry,
   Contract,
   Horizon,
   Keypair,
@@ -18,6 +21,7 @@ import {
   scValToNative,
   Transaction,
   TransactionBuilder,
+  xdr,
 } from "@stellar/stellar-sdk";
 import type { Ink402Store } from "./store.js";
 
@@ -30,6 +34,8 @@ const STUDIO_CREATOR_ROLE = "creator:studio";
 const DEMO_BUYER_ROLE = "demo_buyer";
 const TREASURY_ROLE = "treasury";
 const SPLITTER_CONTRACT_ROLE = "contract:splitter";
+const PASSKEY_WASM_ROLE = "wasm:passkey_account";
+const WEBAUTHN_RP_ID = process.env.WEBAUTHN_RP_ID ?? "localhost";
 const BPS_DENOMINATOR = 10_000n;
 
 export interface LiveDemoAccount {
@@ -74,6 +80,31 @@ export interface SplitterStatusInfo {
   totalPayments: number;
 }
 
+export interface PasskeyAccountResult {
+  contractId: string;
+  explorerUrl: string;
+  credentialId: string;
+  balanceUsdc: string;
+  deployTxHash: string;
+  deployExplorerUrl: string;
+  mintTxHash: string;
+  rpId: string;
+}
+
+export interface PasskeyAuthChallengeResult {
+  authEntryXdr: string;
+  authEntryHashHex: string;
+  signatureExpirationLedger: number;
+  rpId: string;
+  payTo: string;
+  assetContractId: string;
+  splitterContractId: string;
+  treasuryAddress: string;
+  feeBps: number;
+  creatorAmountUsdc: string;
+  feeAmountUsdc: string;
+}
+
 interface InitializedRelayer {
   relayerKeypair: Keypair;
   testUsdc: Asset;
@@ -83,6 +114,7 @@ interface InitializedRelayer {
   treasuryAddress: string | null;
   splitterContractId: string | null;
   splitterFeeBps: number;
+  passkeyWasmHash: string | null;
 }
 
 /**
@@ -219,9 +251,12 @@ export class StellarTestnetRelayer {
     // 3. Load persisted Soroban Ink402Splitter contract & treasury (if deployed)
     const savedTreasury = await this.store.getSystemAccount(TREASURY_ROLE);
     const savedSplitter = await this.store.getSystemAccount(SPLITTER_CONTRACT_ROLE);
+    const savedPasskeyWasm = await this.store.getSystemAccount(PASSKEY_WASM_ROLE);
     const splitterContractId =
       process.env.INK402_SPLITTER_CONTRACT_ID ?? savedSplitter?.publicKey ?? null;
     const splitterFeeBps = savedSplitter ? Number(savedSplitter.secretKey) || 200 : 200;
+    const passkeyWasmHash =
+      process.env.INK402_PASSKEY_WASM_HASH ?? savedPasskeyWasm?.publicKey ?? null;
 
     if (splitterContractId) {
       console.log(
@@ -238,6 +273,7 @@ export class StellarTestnetRelayer {
       treasuryAddress: savedTreasury?.publicKey ?? null,
       splitterContractId,
       splitterFeeBps,
+      passkeyWasmHash,
     };
   }
 
@@ -376,7 +412,27 @@ export class StellarTestnetRelayer {
   }
 
   async getUsdcBalance(address: string, creatorSlugs: string[]): Promise<string> {
-    const { testUsdc } = await this.ensureInitialized(creatorSlugs);
+    const { relayerKeypair, testUsdc, usdcSacId } = await this.ensureInitialized(creatorSlugs);
+
+    // Soroban Smart Account (C...) holds USDC directly via the Stellar Asset Contract (SAC)
+    if (address.startsWith("C")) {
+      const relayerAccount = await this.horizon.loadAccount(relayerKeypair.publicKey());
+      const sac = new Contract(usdcSacId);
+      const simTx = new TransactionBuilder(relayerAccount, {
+        fee: "100",
+        networkPassphrase: Networks.TESTNET,
+      })
+        .addOperation(sac.call("balance", new Address(address).toScVal()))
+        .setTimeout(30)
+        .build();
+      const sim = await this.sorobanRpc.simulateTransaction(simTx);
+      if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
+        return "0.00";
+      }
+      const atomic = BigInt(scValToNative(sim.result.retval));
+      return atomicUnitsToUsdc(atomic);
+    }
+
     const account = await this.horizon.loadAccount(address);
     const line = account.balances.find(
       (b) =>
@@ -492,10 +548,10 @@ export class StellarTestnetRelayer {
     };
   }
 
-  private async submitFeeBumpViaSorobanRpc(
-    feeBumpTx: ReturnType<typeof TransactionBuilder.buildFeeBumpTransaction>,
-  ): Promise<{ txHash: string; ledger: number }> {
-    const sendRes = await this.sorobanRpc.sendTransaction(feeBumpTx);
+  private async submitSorobanTx(
+    tx: Transaction | ReturnType<typeof TransactionBuilder.buildFeeBumpTransaction>,
+  ): Promise<{ txHash: string; ledger: number; returnValue?: xdr.ScVal }> {
+    const sendRes = await this.sorobanRpc.sendTransaction(tx);
     if (sendRes.status === "ERROR") {
       throw new Error(
         `Soroban RPC rejected transaction: ${sendRes.errorResult?.toXDR("base64") ?? sendRes.status}`,
@@ -507,7 +563,7 @@ export class StellarTestnetRelayer {
     while (Date.now() < deadline) {
       const txStatus = await this.sorobanRpc.getTransaction(txHash);
       if (txStatus.status === rpc.Api.GetTransactionStatus.SUCCESS) {
-        return { txHash, ledger: txStatus.ledger };
+        return { txHash, ledger: txStatus.ledger, returnValue: txStatus.returnValue };
       }
       if (txStatus.status === rpc.Api.GetTransactionStatus.FAILED) {
         throw new Error(`Soroban transaction failed on-chain (hash=${txHash})`);
@@ -516,6 +572,335 @@ export class StellarTestnetRelayer {
     }
 
     throw new Error(`Timed out waiting for Soroban transaction finality (hash=${txHash})`);
+  }
+
+  getPasskeyConfig(): { rpId: string } {
+    return { rpId: WEBAUTHN_RP_ID };
+  }
+
+  /**
+   * Deploy a fresh Soroban PasskeyAccount (secp256r1 __check_auth) smart account on Testnet
+   * and mint initial Testnet USDC directly to its C... contract address (0 XLM needed!).
+   */
+  async deployPasskeyAccount(params: {
+    credentialId: string;
+    publicKeyHex: string;
+    creatorSlugs: string[];
+    initialUsdc?: string;
+  }): Promise<PasskeyAccountResult> {
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    if (!init.passkeyWasmHash) {
+      throw new Error("PasskeyAccount WASM hash is not configured. Run upload-passkey-wasm.ts.");
+    }
+
+    const pubKeyBytes = Buffer.from(params.publicKeyHex, "hex");
+    if (pubKeyBytes.length !== 65 || pubKeyBytes[0] !== 0x04) {
+      throw new Error("Expected 65-byte uncompressed secp256r1 public key (0x04 || x || y)");
+    }
+
+    const relayerPub = init.relayerKeypair.publicKey();
+    const salt = createHash("sha256").update(params.credentialId).digest();
+
+    // 1. Deploy PasskeyAccount instance with constructor(public_key, credential_id)
+    const relayerAccount1 = await this.horizon.loadAccount(relayerPub);
+    const deployRaw = new TransactionBuilder(relayerAccount1, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        Operation.createCustomContract({
+          address: Address.fromString(relayerPub),
+          wasmHash: Buffer.from(init.passkeyWasmHash, "hex"),
+          salt,
+          constructorArgs: [
+            nativeToScVal(pubKeyBytes, { type: "bytes" }),
+            nativeToScVal(Buffer.from(params.credentialId, "utf8"), { type: "bytes" }),
+          ],
+        }),
+      )
+      .setTimeout(60)
+      .build();
+
+    const deployPrepared = await this.sorobanRpc.prepareTransaction(deployRaw);
+    deployPrepared.sign(init.relayerKeypair);
+    const deployResult = await this.submitSorobanTx(deployPrepared);
+
+    if (!deployResult.returnValue) {
+      throw new Error("PasskeyAccount deployment did not return contract address");
+    }
+    const contractId = Address.fromScVal(deployResult.returnValue).toString();
+
+    // 2. Mint initial Testnet USDC directly to the new C... Smart Account via USDC SAC
+    const initialUsdc = params.initialUsdc ?? "500.00";
+    const initialAtomic = BigInt(usdcToAtomicUnits(initialUsdc));
+    const relayerAccount2 = await this.horizon.loadAccount(relayerPub);
+    const sac = new Contract(init.usdcSacId);
+    const mintRaw = new TransactionBuilder(relayerAccount2, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        sac.call(
+          "mint",
+          new Address(contractId).toScVal(),
+          nativeToScVal(initialAtomic, { type: "i128" }),
+        ),
+      )
+      .setTimeout(60)
+      .build();
+
+    const mintPrepared = await this.sorobanRpc.prepareTransaction(mintRaw);
+    mintPrepared.sign(init.relayerKeypair);
+    const mintResult = await this.submitSorobanTx(mintPrepared);
+
+    return {
+      contractId,
+      explorerUrl: getStellarExplorerContractUrl(STELLAR_NETWORKS.testnet, contractId),
+      credentialId: params.credentialId,
+      balanceUsdc: initialUsdc,
+      deployTxHash: deployResult.txHash,
+      deployExplorerUrl: getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, deployResult.txHash),
+      mintTxHash: mintResult.txHash,
+      rpId: WEBAUTHN_RP_ID,
+    };
+  }
+
+  /**
+   * Simulate Ink402Splitter.pay() for a C... Passkey Smart Account and return the exact
+   * unsigned SorobanAuthorizationEntry + 32-byte preimage hash for Touch ID / WebAuthn signing.
+   */
+  async buildPasskeyAuthChallenge(params: {
+    smartAccountAddress: string;
+    creatorSlug: string;
+    amountUsdc: string;
+    tipUsdc?: string;
+    creatorSlugs: string[];
+  }): Promise<PasskeyAuthChallengeResult> {
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    if (!init.splitterContractId || !init.treasuryAddress) {
+      throw new Error("Soroban Ink402Splitter is not configured on this server");
+    }
+
+    const payTo = await this.resolvePayTo(params.creatorSlug, params.creatorSlugs);
+    const amountAtomic = BigInt(usdcToAtomicUnits(params.amountUsdc));
+    const tipAtomic = BigInt(usdcToAtomicUnits(params.tipUsdc ?? "0"));
+    const { creatorAtomic, feeAtomic } = this.computeLocalSplit(
+      amountAtomic,
+      tipAtomic,
+      init.splitterFeeBps,
+    );
+
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const splitter = new Contract(init.splitterContractId);
+    const simTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        splitter.call(
+          "pay",
+          new Address(params.smartAccountAddress).toScVal(),
+          new Address(payTo).toScVal(),
+          new Address(init.usdcSacId).toScVal(),
+          nativeToScVal(amountAtomic, { type: "i128" }),
+          nativeToScVal(tipAtomic, { type: "i128" }),
+          nativeToScVal(params.creatorSlug, { type: "string" }),
+        ),
+      )
+      .setTimeout(90)
+      .build();
+
+    const sim = await this.sorobanRpc.simulateTransaction(simTx);
+    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result?.auth?.length) {
+      throw new Error(
+        `Passkey simulation failed: ${"error" in sim ? sim.error : "no auth entries returned"}`,
+      );
+    }
+
+    const rawEntry = sim.result.auth[0];
+    if (!rawEntry) {
+      throw new Error("Missing SorobanAuthorizationEntry from simulation");
+    }
+
+    const signatureExpirationLedger = sim.latestLedger + 30;
+    let capturedHashHex = "";
+    const preparedEntry = await authorizeEntry(
+      rawEntry,
+      async (_preimage, payload) => {
+        capturedHashHex = Buffer.from(payload).toString("hex");
+        return { signatureScVal: xdr.ScVal.scvVoid() };
+      },
+      signatureExpirationLedger,
+      Networks.TESTNET,
+    );
+
+    if (!capturedHashHex) {
+      throw new Error("Failed to derive Soroban authorization preimage hash");
+    }
+
+    return {
+      authEntryXdr: preparedEntry.toXDR("base64"),
+      authEntryHashHex: capturedHashHex,
+      signatureExpirationLedger,
+      rpId: WEBAUTHN_RP_ID,
+      payTo,
+      assetContractId: init.usdcSacId,
+      splitterContractId: init.splitterContractId,
+      treasuryAddress: init.treasuryAddress,
+      feeBps: init.splitterFeeBps,
+      creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
+      feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
+    };
+  }
+
+  /**
+   * Attach a browser WebAuthn secp256r1 assertion to the SorobanAuthorizationEntry,
+   * verify it on-chain via PasskeyAccount.__check_auth, and settle Ink402Splitter.pay() gaslessly!
+   */
+  async settlePasskeyPayment(params: {
+    authEntryXdr: string;
+    webauthn: {
+      signatureBase64: string;
+      authenticatorDataBase64: string;
+      clientDataJsonBase64: string;
+    };
+    smartAccountAddress: string;
+    creatorSlug: string;
+    expectedAmountUsdc: string;
+    signatureExpirationLedger: number;
+    creatorSlugs: string[];
+  }): Promise<LiveSettlementResult> {
+    const startedAt = Date.now();
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    if (!init.splitterContractId || !init.treasuryAddress) {
+      throw new Error("Soroban Ink402Splitter is not configured on this server");
+    }
+
+    const expectedPayTo = await this.resolvePayTo(params.creatorSlug, params.creatorSlugs);
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(params.authEntryXdr, "base64");
+
+    // Verify rootInvocation targets Ink402Splitter.pay with exact expected payment parameters
+    const rootFn = entry.rootInvocation.function;
+    if (rootFn.type !== "sorobanAuthorizedFunctionTypeContractFn") {
+      throw new Error("Authorization entry must invoke a Soroban contract function");
+    }
+    const invokeArgs = rootFn.contractFn;
+    const targetContract = Address.fromScAddress(invokeArgs.contractAddress).toString();
+    if (targetContract !== init.splitterContractId) {
+      throw new Error("Authorization entry does not target Ink402Splitter");
+    }
+    if (invokeArgs.functionName.toString() !== "pay") {
+      throw new Error("Authorization entry must call Ink402Splitter.pay");
+    }
+    const [buyerSc, creatorSc, tokenSc, amountSc, tipSc] = invokeArgs.args;
+    if (invokeArgs.args.length !== 6 || !buyerSc || !creatorSc || !tokenSc || !amountSc || !tipSc) {
+      throw new Error("Expected 6 arguments in Ink402Splitter.pay authorization");
+    }
+
+    const buyerArg = String(scValToNative(buyerSc));
+    const creatorArg = String(scValToNative(creatorSc));
+    const tokenArg = String(scValToNative(tokenSc));
+    const amountAtomic = BigInt(scValToNative(amountSc));
+    const tipAtomic = BigInt(scValToNative(tipSc));
+
+    if (buyerArg !== params.smartAccountAddress) {
+      throw new Error("Authorization buyer does not match Passkey Smart Account");
+    }
+    if (creatorArg !== expectedPayTo) {
+      throw new Error("Authorization creator does not match item payTo");
+    }
+    if (tokenArg !== init.usdcSacId) {
+      throw new Error("Authorization token does not match Testnet USDC SAC");
+    }
+    if (amountAtomic !== BigInt(usdcToAtomicUnits(params.expectedAmountUsdc))) {
+      throw new Error("Authorization amount does not match required 402 price");
+    }
+    if (tipAtomic < 0n) {
+      throw new Error("Tip amount cannot be negative");
+    }
+
+    // Build WebAuthnSigData Soroban ScVal map (keys sorted alphabetically as required by Soroban)
+    const sigBytes = Buffer.from(params.webauthn.signatureBase64, "base64");
+    const authDataBytes = Buffer.from(params.webauthn.authenticatorDataBase64, "base64");
+    const clientDataBytes = Buffer.from(params.webauthn.clientDataJsonBase64, "base64");
+    if (sigBytes.length !== 64) {
+      throw new Error(`Expected 64-byte compact secp256r1 signature, got ${sigBytes.length}`);
+    }
+
+    const webAuthnSigScVal = xdr.ScVal.scvMap([
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("authenticator_data"),
+        val: xdr.ScVal.scvBytes(authDataBytes),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("client_data_json"),
+        val: xdr.ScVal.scvBytes(clientDataBytes),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("signature"),
+        val: xdr.ScVal.scvBytes(sigBytes),
+      }),
+    ]);
+
+    const signedEntry = await authorizeEntry(
+      entry,
+      async () => ({ signatureScVal: webAuthnSigScVal }),
+      params.signatureExpirationLedger,
+      Networks.TESTNET,
+    );
+
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const invokeOp = Operation.invokeHostFunction({
+      func: xdr.HostFunction.hostFunctionTypeInvokeContract(invokeArgs),
+      auth: [signedEntry],
+    });
+
+    const rawTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(invokeOp)
+      .setTimeout(90)
+      .build();
+
+    // prepareTransaction simulates the full PasskeyAccount.__check_auth + secp256r1_verify!
+    const preparedTx = await this.sorobanRpc.prepareTransaction(rawTx);
+    preparedTx.sign(init.relayerKeypair);
+
+    const submitted = await this.submitSorobanTx(preparedTx);
+    const { creatorAtomic, feeAtomic } = this.computeLocalSplit(
+      amountAtomic,
+      tipAtomic,
+      init.splitterFeeBps,
+    );
+
+    return {
+      txHash: submitted.txHash,
+      ledger: submitted.ledger,
+      settlementMs: Date.now() - startedAt,
+      payer: params.smartAccountAddress,
+      payTo: expectedPayTo,
+      amountUsdc: params.expectedAmountUsdc,
+      split: {
+        splitterContractId: init.splitterContractId,
+        splitterExplorerUrl: getStellarExplorerContractUrl(
+          STELLAR_NETWORKS.testnet,
+          init.splitterContractId,
+        ),
+        treasuryAddress: init.treasuryAddress,
+        feeBps: init.splitterFeeBps,
+        creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
+        feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
+        tipUsdc: atomicUnitsToUsdc(tipAtomic),
+      },
+    };
+  }
+
+  private async submitFeeBumpViaSorobanRpc(
+    feeBumpTx: ReturnType<typeof TransactionBuilder.buildFeeBumpTransaction>,
+  ): Promise<{ txHash: string; ledger: number }> {
+    const res = await this.submitSorobanTx(feeBumpTx);
+    return { txHash: res.txHash, ledger: res.ledger };
   }
 
   async settleGaslessPaymentXdr(params: {

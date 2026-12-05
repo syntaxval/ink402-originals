@@ -59,6 +59,11 @@ export const PaymentRequirementSchema = z.object({
     feeBps: z.number().int().nonnegative().optional(),
     creatorAmountUsdc: z.string().optional(),
     feeAmountUsdc: z.string().optional(),
+    authScheme: z.enum(["feebump_tx", "soroban_passkey_auth"]).optional(),
+    authEntryXdr: z.string().optional(),
+    authEntryHashHex: z.string().optional(),
+    signatureExpirationLedger: z.number().int().positive().optional(),
+    rpId: z.string().optional(),
   }),
 });
 export type PaymentRequirement = z.infer<typeof PaymentRequirementSchema>;
@@ -84,6 +89,14 @@ export const PaymentSignaturePayloadSchema = z.object({
   signature: z.string().optional(),
   authEntryHash: z.string().optional(),
   signedTransactionXdr: z.string().optional(),
+  authEntryXdr: z.string().optional(),
+  webauthn: z
+    .object({
+      signatureBase64: z.string().min(1),
+      authenticatorDataBase64: z.string().min(1),
+      clientDataJsonBase64: z.string().min(1),
+    })
+    .optional(),
   mode: z.enum(["testnet_live", "testnet_simulated"]),
 });
 export type PaymentSignaturePayload = z.infer<typeof PaymentSignaturePayloadSchema>;

@@ -1,5 +1,5 @@
 import type { CatalogItemPreview, DemoAccountResponse } from "@ink402/shared";
-import { SessionKeySigner } from "@ink402/signers";
+import { checkPasskeySupport, PasskeySigner, SessionKeySigner } from "@ink402/signers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -28,7 +28,9 @@ import {
   fetchDemoBalance,
   fetchSplitterStatus,
   type HttpTraceEntry,
+  type PasskeyWalletState,
   provisionDemoAccount,
+  provisionPasskeyWallet,
   publishCreatorItem,
   type UnlockResult,
   unlockItemWithX402,
@@ -44,6 +46,8 @@ function KindIcon({ kind }: { kind: CatalogItemPreview["kind"] }) {
 export function App() {
   const queryClient = useQueryClient();
   const [demoAccount, setDemoAccount] = useState<DemoAccountResponse | null>(null);
+  const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletState | null>(null);
+  const [passkeySupported, setPasskeySupported] = useState(false);
   const [balanceUsdc, setBalanceUsdc] = useState<string>("0.00");
   const [entitlements, setEntitlements] = useState<Record<string, string>>({});
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
@@ -66,19 +70,45 @@ export function App() {
   const [contentText, setContentText] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
-  const signer = useMemo(
-    () => (demoAccount ? new SessionKeySigner(demoAccount.secretKey) : null),
-    [demoAccount],
-  );
+  const activeAddress = passkeyWallet?.contractId ?? demoAccount?.address ?? null;
+
+  const signer = useMemo<SessionKeySigner | PasskeySigner | null>(() => {
+    if (passkeyWallet) {
+      return new PasskeySigner(passkeyWallet.contractId, passkeyWallet.credentialId);
+    }
+    if (demoAccount) {
+      return new SessionKeySigner(demoAccount.secretKey);
+    }
+    return null;
+  }, [passkeyWallet, demoAccount]);
 
   // Auto-restore persisted wallet & entitlement tokens from localStorage on page reload
   useEffect(() => {
+    void checkPasskeySupport().then((caps) => setPasskeySupported(caps.supported));
+
     const savedTokens = localStorage.getItem("ink402_entitlements");
     if (savedTokens) {
       try {
         setEntitlements(JSON.parse(savedTokens) as Record<string, string>);
       } catch {
         localStorage.removeItem("ink402_entitlements");
+      }
+    }
+
+    const savedPasskey = localStorage.getItem("ink402_passkey_wallet");
+    if (savedPasskey) {
+      try {
+        const parsed = JSON.parse(savedPasskey) as PasskeyWalletState;
+        if (parsed.contractId && parsed.credentialId) {
+          setPasskeyWallet(parsed);
+          setBalanceUsdc(parsed.balanceUsdc);
+          void fetchDemoBalance(parsed.contractId)
+            .then((bal) => setBalanceUsdc(bal))
+            .catch(() => {});
+          return;
+        }
+      } catch {
+        localStorage.removeItem("ink402_passkey_wallet");
       }
     }
 
@@ -101,8 +131,8 @@ export function App() {
   }, []);
 
   const catalogQuery = useQuery({
-    queryKey: ["catalog", demoAccount?.address],
-    queryFn: () => fetchCatalog(demoAccount?.address),
+    queryKey: ["catalog", activeAddress],
+    queryFn: () => fetchCatalog(activeAddress ?? undefined),
   });
 
   const splitterQuery = useQuery({
@@ -132,10 +162,35 @@ export function App() {
     }
   }, [catalogQuery.data, entitlements, unlockedMap]);
 
+  const startPasskeyMutation = useMutation({
+    mutationFn: provisionPasskeyWallet,
+    onSuccess: (wallet) => {
+      setErrorBanner(null);
+      setPasskeyWallet(wallet);
+      setDemoAccount(null);
+      setBalanceUsdc(wallet.balanceUsdc);
+      localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: "POST /api/passkey/account",
+          status: 201,
+          summary: `Deployed Soroban Passkey Smart Account ${wallet.contractId.slice(0, 8)}… (${wallet.balanceUsdc} USDC, secp256r1 __check_auth)`,
+          explorerUrl: wallet.deployExplorerUrl ?? wallet.explorerUrl,
+        },
+        ...prev,
+      ]);
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
   const startDemoMutation = useMutation({
     mutationFn: (fresh: boolean) => provisionDemoAccount(fresh),
     onSuccess: (account) => {
       setErrorBanner(null);
+      setPasskeyWallet(null);
+      localStorage.removeItem("ink402_passkey_wallet");
       setDemoAccount(account);
       setBalanceUsdc(account.balanceUsdc);
       localStorage.setItem("ink402_demo_wallet", JSON.stringify(account));
@@ -205,8 +260,8 @@ export function App() {
 
   const unlockMutation = useMutation({
     mutationFn: async (item: CatalogItemPreview) => {
-      if (!signer || !demoAccount) {
-        throw new Error("Connect your Testnet wallet first.");
+      if (!signer || !activeAddress) {
+        throw new Error("Connect a Passkey or Demo Testnet wallet first.");
       }
       setUnlockingSlug(item.slug);
       try {
@@ -217,7 +272,7 @@ export function App() {
           knownOwned: item.unlocked,
           onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
         });
-        const latestBalance = await fetchDemoBalance(demoAccount.address);
+        const latestBalance = await fetchDemoBalance(activeAddress);
         return { slug: item.slug, result, latestBalance };
       } finally {
         setUnlockingSlug(null);
@@ -235,6 +290,7 @@ export function App() {
         });
       }
       void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["splitter-status"] });
     },
     onError: (err) => setErrorBanner(err.message),
   });
@@ -317,39 +373,91 @@ export function App() {
               {showStudio ? "Close Studio" : "Publish Content"}
             </button>
 
-            {demoAccount ? (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-sm">
-                <Wallet className="h-4 w-4 text-emerald-400" />
-                <span className="font-mono text-xs text-slate-300">
-                  {demoAccount.address.slice(0, 6)}…{demoAccount.address.slice(-6)}
-                </span>
-                <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono font-semibold text-emerald-300">
+            {passkeyWallet ? (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2 text-sm">
+                <Fingerprint className="h-4 w-4 text-amber-300" />
+                <a
+                  href={passkeyWallet.explorerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`Soroban Passkey Smart Account ${passkeyWallet.contractId}`}
+                  className="font-mono text-xs text-amber-100 underline decoration-amber-400/50 hover:text-amber-300"
+                >
+                  Passkey {passkeyWallet.contractId.slice(0, 6)}…
+                  {passkeyWallet.contractId.slice(-4)}
+                </a>
+                <span className="rounded-md bg-amber-400/20 px-2 py-0.5 font-mono font-semibold text-amber-200">
                   {balanceUsdc} USDC
                 </span>
                 <button
                   type="button"
-                  onClick={() => startDemoMutation.mutate(true)}
+                  onClick={() => startDemoMutation.mutate(false)}
                   disabled={startDemoMutation.isPending}
-                  title="Mint a brand-new 0-XLM Testnet demo wallet"
-                  className="ml-1 cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                  title="Switch to 0-XLM Demo Wallet"
+                  className="ml-1 cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
                 >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${startDemoMutation.isPending ? "animate-spin" : ""}`}
-                  />
+                  Demo
                 </button>
               </div>
+            ) : demoAccount ? (
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-sm">
+                  <Wallet className="h-4 w-4 text-emerald-400" />
+                  <span className="font-mono text-xs text-slate-300">
+                    {demoAccount.address.slice(0, 6)}…{demoAccount.address.slice(-6)}
+                  </span>
+                  <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono font-semibold text-emerald-300">
+                    {balanceUsdc} USDC
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startDemoMutation.mutate(true)}
+                    disabled={startDemoMutation.isPending}
+                    title="Mint a brand-new 0-XLM Testnet demo wallet"
+                    className="ml-1 cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${startDemoMutation.isPending ? "animate-spin" : ""}`}
+                    />
+                  </button>
+                </div>
+                {passkeySupported && (
+                  <button
+                    type="button"
+                    onClick={() => startPasskeyMutation.mutate()}
+                    disabled={startPasskeyMutation.isPending}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+                  >
+                    <Fingerprint className="h-4 w-4" />
+                    {startPasskeyMutation.isPending ? "Deploying Passkey…" : "Use Passkey"}
+                  </button>
+                )}
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => startDemoMutation.mutate(false)}
-                disabled={startDemoMutation.isPending}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
-              >
-                <Sparkles className="h-4 w-4" />
-                {startDemoMutation.isPending
-                  ? "Connecting Testnet Wallet…"
-                  : "Connect Testnet Wallet (500 USDC)"}
-              </button>
+              <div className="flex items-center gap-2">
+                {passkeySupported && (
+                  <button
+                    type="button"
+                    onClick={() => startPasskeyMutation.mutate()}
+                    disabled={startPasskeyMutation.isPending}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+                  >
+                    <Fingerprint className="h-4 w-4" />
+                    {startPasskeyMutation.isPending
+                      ? "Deploying Passkey Smart Account…"
+                      : "Create Passkey Wallet"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => startDemoMutation.mutate(false)}
+                  disabled={startDemoMutation.isPending}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-60"
+                >
+                  <Sparkles className="h-4 w-4 text-emerald-400" />
+                  {startDemoMutation.isPending ? "Connecting…" : "Demo Wallet"}
+                </button>
+              </div>
             )}
           </div>
         </div>

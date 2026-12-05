@@ -124,6 +124,49 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
+  app.get("/api/passkey/config", (c) => {
+    const rpId = relayer ? relayer.getPasskeyConfig().rpId : "localhost";
+    return c.json({ rpId, rpName: "ink402", mode });
+  });
+
+  app.post("/api/passkey/account", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Passkey Smart Accounts require live Stellar Testnet mode" }, 400);
+    }
+
+    const body = (await c.req.json().catch(() => null)) as {
+      credentialId?: unknown;
+      publicKeyHex?: unknown;
+    } | null;
+
+    const credentialId = typeof body?.credentialId === "string" ? body.credentialId.trim() : "";
+    const publicKeyHex = typeof body?.publicKeyHex === "string" ? body.publicKeyHex.trim() : "";
+    if (!credentialId || !/^04[0-9a-f]{128}$/i.test(publicKeyHex)) {
+      return c.json(
+        {
+          error: "Valid credentialId and 65-byte uncompressed P-256 publicKeyHex (04...) required",
+        },
+        400,
+      );
+    }
+
+    try {
+      const account = await relayer.deployPasskeyAccount({
+        credentialId,
+        publicKeyHex,
+        creatorSlugs: seededSlugs,
+        initialUsdc: "500.00",
+      });
+      return c.json(account, 201);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to deploy Passkey Smart Account" },
+        500,
+      );
+    }
+  });
+
   app.post("/api/demo/account", async (c) => {
     await ensureSeeded();
     const fresh = c.req.query("fresh") === "true";
@@ -435,7 +478,26 @@ export function createApp(options: CreateAppOptions = {}) {
       if (mode === "live" && relayer && accept) {
         const payerAddress = c.req.header(X402_HEADERS.payerAddress);
         accept.extra.mode = "testnet_live";
-        if (payerAddress) {
+        if (payerAddress?.startsWith("C")) {
+          const built = await relayer.buildPasskeyAuthChallenge({
+            smartAccountAddress: payerAddress,
+            creatorSlug: item.slug,
+            amountUsdc: accept.amountUsdc,
+            creatorSlugs: seededSlugs,
+          });
+          accept.payTo = built.payTo;
+          accept.asset = built.assetContractId;
+          accept.extra.authScheme = "soroban_passkey_auth";
+          accept.extra.authEntryXdr = built.authEntryXdr;
+          accept.extra.authEntryHashHex = built.authEntryHashHex;
+          accept.extra.signatureExpirationLedger = built.signatureExpirationLedger;
+          accept.extra.rpId = built.rpId;
+          accept.extra.splitterContractId = built.splitterContractId;
+          accept.extra.treasuryAddress = built.treasuryAddress;
+          accept.extra.feeBps = built.feeBps;
+          accept.extra.creatorAmountUsdc = built.creatorAmountUsdc;
+          accept.extra.feeAmountUsdc = built.feeAmountUsdc;
+        } else if (payerAddress) {
           const built = await relayer.buildGaslessPaymentTxXdr({
             buyerAddress: payerAddress,
             creatorSlug: item.slug,
@@ -446,6 +508,7 @@ export function createApp(options: CreateAppOptions = {}) {
           accept.asset = built.splitterContractId
             ? built.assetContractId
             : `${built.assetCode}:${built.assetIssuer}`;
+          accept.extra.authScheme = "feebump_tx";
           accept.extra.unsignedTransactionXdr = built.innerTxXdr;
           accept.extra.networkPassphrase = built.networkPassphrase;
           if (built.splitterContractId) {
@@ -485,19 +548,35 @@ export function createApp(options: CreateAppOptions = {}) {
       if (await store.hasNonce(payload.nonce)) {
         return c.json({ error: "Payment nonce already settled (replay blocked)" }, 409);
       }
-      if (!payload.signedTransactionXdr) {
-        return c.json({ error: "Missing signedTransactionXdr for live Testnet settlement" }, 400);
-      }
-
       const expectedAmountUsdc = calculateCurrentPriceUsdc(item.pricing);
       let settled: Awaited<ReturnType<StellarTestnetRelayer["settleGaslessPaymentXdr"]>>;
       try {
-        settled = await relayer.settleGaslessPaymentXdr({
-          signedInnerTxXdr: payload.signedTransactionXdr,
-          creatorSlug: item.slug,
-          expectedAmountUsdc,
-          creatorSlugs: seededSlugs,
-        });
+        if (payload.authEntryXdr && payload.webauthn && payload.payer.startsWith("C")) {
+          settled = await relayer.settlePasskeyPayment({
+            authEntryXdr: payload.authEntryXdr,
+            webauthn: payload.webauthn,
+            smartAccountAddress: payload.payer,
+            creatorSlug: item.slug,
+            expectedAmountUsdc,
+            signatureExpirationLedger: payload.expirationLedger,
+            creatorSlugs: seededSlugs,
+          });
+        } else if (payload.signedTransactionXdr) {
+          settled = await relayer.settleGaslessPaymentXdr({
+            signedInnerTxXdr: payload.signedTransactionXdr,
+            creatorSlug: item.slug,
+            expectedAmountUsdc,
+            creatorSlugs: seededSlugs,
+          });
+        } else {
+          return c.json(
+            {
+              error:
+                "Missing signedTransactionXdr or WebAuthn passkey authEntryXdr for live Testnet settlement",
+            },
+            400,
+          );
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Stellar Testnet settlement failed";
         return c.json({ error: msg }, 402);
