@@ -274,7 +274,9 @@ export function App() {
         ? agentSession.agentAddress
         : activeWalletMode === "passkey" && passkeyWallet
           ? passkeyWallet.contractId
-          : (passkeyWallet?.contractId ?? demoAccount?.address ?? null);
+          : activeWalletMode === "demo" && demoAccount
+            ? demoAccount.address
+            : (passkeyWallet?.contractId ?? demoAccount?.address ?? null);
 
   const signer = useMemo<SessionKeySigner | PasskeySigner | LedgerWebHidSigner | null>(() => {
     if (activeWalletMode === "ledger" && ledgerSigner) {
@@ -452,18 +454,29 @@ export function App() {
     return () => clearInterval(id);
   }, [catalogQuery.data]);
 
-  // Auto-load owned items from localStorage entitlement tokens on refresh (zero clicks!)
+  // Reset in-memory unlocked content whenever the active wallet changes
   useEffect(() => {
-    if (!catalogQuery.data) return;
-    for (const item of catalogQuery.data) {
-      const token = entitlements[item.slug];
-      if (!token || unlockedMap[item.slug] || item.accessMode !== "unlock_once") continue;
+    void activeAddress;
+    setUnlockedMap({});
+  }, [activeAddress]);
 
-      void fetch(`/api/items/${encodeURIComponent(item.slug)}`, {
-        headers: { "X-Entitlement-Token": token },
-      })
+  // Auto-load owned items for the currently active wallet (zero clicks!)
+  useEffect(() => {
+    if (!catalogQuery.data || !activeAddress) return;
+    let cancelled = false;
+    for (const item of catalogQuery.data) {
+      if (!item.unlocked || unlockedMap[item.slug] || item.accessMode !== "unlock_once") continue;
+      const headers: Record<string, string> = {
+        "X-Payer-Address": activeAddress,
+      };
+      const token = entitlements[item.slug];
+      if (token) {
+        headers["X-Entitlement-Token"] = token;
+      }
+
+      void fetch(`/api/items/${encodeURIComponent(item.slug)}`, { headers })
         .then(async (res) => {
-          if (!res.ok) return;
+          if (!res.ok || cancelled) return;
           const data = (await res.json()) as UnlockResult;
           setUnlockedMap((prev) => (prev[item.slug] ? prev : { ...prev, [item.slug]: data }));
         })
@@ -471,7 +484,10 @@ export function App() {
           // Ignore transient fetch errors on auto-restore
         });
     }
-  }, [catalogQuery.data, entitlements, unlockedMap]);
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogQuery.data, activeAddress, entitlements, unlockedMap]);
 
   const connectLedgerMutation = useMutation({
     mutationFn: async () => {
