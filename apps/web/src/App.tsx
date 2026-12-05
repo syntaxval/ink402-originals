@@ -189,17 +189,18 @@ export function App() {
     }
 
     const savedPasskey = localStorage.getItem("ink402_passkey_wallet");
+    let hasSavedPasskey = false;
     if (savedPasskey) {
       try {
         const parsed = JSON.parse(savedPasskey) as PasskeyWalletState;
         if (parsed.contractId && parsed.credentialId) {
+          hasSavedPasskey = true;
           setPasskeyWallet(parsed);
           setActiveWalletMode("passkey");
           setBalanceUsdc(parsed.balanceUsdc);
           void fetchDemoBalance(parsed.contractId)
             .then((bal) => setBalanceUsdc(bal))
             .catch(() => {});
-          return;
         }
       } catch {
         localStorage.removeItem("ink402_passkey_wallet");
@@ -228,12 +229,15 @@ export function App() {
       const parsed = JSON.parse(saved) as DemoAccountResponse;
       if (parsed.address && parsed.secretKey) {
         setDemoAccount(parsed);
-        setBalanceUsdc(parsed.balanceUsdc);
-        void fetchDemoBalance(parsed.address)
-          .then((bal) => setBalanceUsdc(bal))
-          .catch(() => {
-            // If Testnet reset, user can click Connect again
-          });
+        if (!hasSavedPasskey) {
+          setActiveWalletMode("demo");
+          setBalanceUsdc(parsed.balanceUsdc);
+          void fetchDemoBalance(parsed.address)
+            .then((bal) => setBalanceUsdc(bal))
+            .catch(() => {
+              // If Testnet reset, user can click Connect again
+            });
+        }
       }
     } catch {
       localStorage.removeItem("ink402_demo_wallet");
@@ -398,7 +402,6 @@ export function App() {
       setErrorBanner(null);
       setPasskeyWallet(wallet);
       setActiveWalletMode("passkey");
-      setDemoAccount(null);
       setBalanceUsdc(wallet.balanceUsdc);
       localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
       setTraces((prev) => [
@@ -420,8 +423,6 @@ export function App() {
     mutationFn: (fresh: boolean) => provisionDemoAccount(fresh),
     onSuccess: (account) => {
       setErrorBanner(null);
-      setPasskeyWallet(null);
-      localStorage.removeItem("ink402_passkey_wallet");
       setDemoAccount(account);
       setActiveWalletMode("demo");
       setBalanceUsdc(account.balanceUsdc);
@@ -736,7 +737,7 @@ export function App() {
               {showStudio ? "Close Studio" : "Publish Content"}
             </button>
 
-            {passkeyWallet ? (
+            {passkeyWallet && activeWalletMode === "passkey" ? (
               <div className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2 text-sm">
                 <Fingerprint className="h-4 w-4 text-amber-300" />
                 <a
@@ -754,9 +755,16 @@ export function App() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => startDemoMutation.mutate(false)}
+                  onClick={() => {
+                    if (demoAccount) {
+                      setActiveWalletMode("demo");
+                      void fetchDemoBalance(demoAccount.address).then((bal) => setBalanceUsdc(bal));
+                    } else {
+                      startDemoMutation.mutate(false);
+                    }
+                  }}
                   disabled={startDemoMutation.isPending}
-                  title="Switch to 0-XLM Demo Wallet"
+                  title="Switch to persisted 0-XLM Demo Wallet (keeps your Passkey saved!)"
                   className="ml-1 cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
                 >
                   Demo
@@ -787,12 +795,25 @@ export function App() {
                 {passkeySupported && (
                   <button
                     type="button"
-                    onClick={() => startPasskeyMutation.mutate()}
+                    onClick={() => {
+                      if (passkeyWallet) {
+                        setActiveWalletMode("passkey");
+                        void fetchDemoBalance(passkeyWallet.contractId).then((bal) =>
+                          setBalanceUsdc(bal),
+                        );
+                      } else {
+                        startPasskeyMutation.mutate();
+                      }
+                    }}
                     disabled={startPasskeyMutation.isPending}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
                   >
                     <Fingerprint className="h-4 w-4" />
-                    {startPasskeyMutation.isPending ? "Deploying Passkey…" : "Use Passkey"}
+                    {startPasskeyMutation.isPending
+                      ? "Deploying Passkey…"
+                      : passkeyWallet
+                        ? "Passkey"
+                        : "Use Passkey"}
                   </button>
                 )}
               </div>
