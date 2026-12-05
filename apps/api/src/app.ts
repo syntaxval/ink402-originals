@@ -557,9 +557,12 @@ export function createApp(options: CreateAppOptions = {}) {
     await ensureSeeded();
     const buyer = c.req.query("buyer");
     const q = c.req.query("q")?.trim().toLowerCase();
-    const allItems = await store.listItems();
+    const unlockedSet = new Set(buyer ? await store.listUnlockedSlugs(buyer) : []);
+    // Include archived items ONLY for buyers who already own a lifetime license to them
+    const rawItems = await store.listItems({ includeArchived: unlockedSet.size > 0 });
+    const visibleItems = rawItems.filter((item) => !item.archived || unlockedSet.has(item.slug));
     const filtered = q
-      ? allItems.filter(
+      ? visibleItems.filter(
           (item) =>
             item.title.toLowerCase().includes(q) ||
             item.summary.toLowerCase().includes(q) ||
@@ -567,8 +570,7 @@ export function createApp(options: CreateAppOptions = {}) {
             item.kind.toLowerCase().includes(q) ||
             item.creatorName.toLowerCase().includes(q),
         )
-      : allItems;
-    const unlockedSet = new Set(buyer ? await store.listUnlockedSlugs(buyer) : []);
+      : visibleItems;
 
     const items = filtered.map((item) => ({
       id: item.id,
@@ -1026,6 +1028,41 @@ export function createApp(options: CreateAppOptions = {}) {
           });
         }
       }
+    }
+
+    // Also honor persisted DB entitlement by X-Payer-Address (so buyers keep access even across devices)
+    const payerHeader = c.req.header(X402_HEADERS.payerAddress);
+    if (item.accessMode === "unlock_once" && payerHeader) {
+      const record = await store.getEntitlement(item.slug, payerHeader);
+      if (record) {
+        const existingAutograph = await store.getAutograph(record.autographId);
+        const { stampedContent } = await stampContentWithAutographAsync(
+          item,
+          payerHeader,
+          record.txHash,
+          record.autographId,
+        );
+        return c.json({
+          item: {
+            slug: item.slug,
+            title: item.title,
+            kind: item.kind,
+            mimeType: item.mimeType,
+            accessMode: item.accessMode,
+          },
+          content: stampedContent,
+          reusedEntitlement: true,
+          autograph: existingAutograph,
+        });
+      }
+    }
+
+    // Block brand-new unpaid purchases on unpublished/archived drops while keeping existing buyers' access above
+    if (item.archived) {
+      return c.json(
+        { error: "This drop has been unpublished by the creator and is no longer for sale." },
+        410,
+      );
     }
 
     // 2. No payment signature yet -> return HTTP 402 Payment Required + PAYMENT-REQUIRED header
