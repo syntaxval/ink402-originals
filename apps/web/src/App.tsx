@@ -514,15 +514,24 @@ export function App() {
       const base64 = commaIdx >= 0 ? unlocked.content.slice(commaIdx + 1) : unlocked.content;
       const binary = atob(base64);
       const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      blob = new Blob([bytes], { type: unlocked.item.mimeType });
+      const mime = unlocked.content.startsWith("data:audio/mp4")
+        ? "audio/mp4"
+        : unlocked.content.startsWith("data:audio/mpeg")
+          ? "audio/mpeg"
+          : unlocked.item.mimeType;
+      blob = new Blob([bytes], { type: mime });
       ext =
-        unlocked.item.mimeType === "video/mp4"
+        mime === "video/mp4"
           ? "mp4"
-          : unlocked.item.mimeType === "audio/wav"
-            ? "wav"
-            : unlocked.item.mimeType === "image/png"
-              ? "png"
-              : "jpg";
+          : mime === "audio/mp4"
+            ? "m4a"
+            : mime === "audio/mpeg"
+              ? "mp3"
+              : mime === "audio/wav"
+                ? "wav"
+                : mime === "image/png"
+                  ? "png"
+                  : "jpg";
     } else {
       blob = new Blob([unlocked.content], { type: unlocked.item.mimeType });
       ext = item.kind === "photo" ? "svg" : item.kind === "dataset" ? "json" : "md";
@@ -1089,9 +1098,9 @@ export function App() {
                     accept={
                       kind === "video"
                         ? "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                          : kind === "audio"
-                            ? "audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.wav,.mp3,.m4a"
-                            : "image/png,image/jpeg"
+                        : kind === "audio"
+                          ? "audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.wav,.mp3,.m4a"
+                          : "image/png,image/jpeg"
                     }
                     onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"

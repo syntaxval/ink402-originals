@@ -41,7 +41,7 @@ BAND_START = 70   # ~1.5 kHz at 44.1 kHz
 BAND_END = 260    # ~5.6 kHz at 44.1 kHz
 BAND_LEN = BAND_END - BAND_START
 TOTAL_BITS = 80   # 64-bit autograph_id + 16-bit CRC-16
-EMBED_ALPHA = 0.08
+EMBED_ALPHA = 0.22  # Robust to 192k AAC (.m4a) & MP3 (.mp3) psychoacoustic compression
 
 
 def _pn_sequence(seed: int = 40201) -> np.ndarray:
@@ -122,10 +122,58 @@ def _encode_pcm16_wav(samples: np.ndarray, sr: int, channels: int) -> bytes:
     return buf.getvalue()
 
 
+def _encode_compressed_audio(
+    wav_bytes: bytes,
+    output_format: str = "m4a",
+) -> tuple[bytes, str]:
+    """Encode watermarked PCM WAV into compact .m4a (AAC 192k) or .mp3 (LAME 192k)."""
+    fmt = output_format.lower().lstrip(".")
+    if fmt == "wav":
+        return wav_bytes, "audio/wav"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        in_path = Path(tmp) / "stego.wav"
+        in_path.write_bytes(wav_bytes)
+        if fmt == "mp3":
+            out_path = Path(tmp) / "stego.mp3"
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(in_path),
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "192k",
+                str(out_path),
+            ]
+            mime = "audio/mpeg"
+        else:
+            out_path = Path(tmp) / "stego.m4a"
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(in_path),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-movflags",
+                "+faststart",
+                str(out_path),
+            ]
+            mime = "audio/mp4"
+
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        return out_path.read_bytes(), mime
+
+
 def embed_audio(
     raw_bytes: bytes,
     autograph_id: str,
-    filename: str = "audio.wav",
+    filename: str = "audio.m4a",
+    output_format: str = "m4a",
 ) -> AudioEmbedResult:
     original_sha256 = hashlib.sha256(raw_bytes).hexdigest()
     samples, sr, channels = _decode_to_pcm16(raw_bytes, filename)
@@ -172,12 +220,13 @@ def embed_audio(
     noise_pow = float(np.mean(noise**2)) + 1e-12
     snr_db = round(float(10.0 * np.log10(sig_pow / noise_pow)), 2)
 
-    out_bytes = _encode_pcm16_wav(out_samples, sr, channels)
+    wav_bytes = _encode_pcm16_wav(out_samples, sr, channels)
+    out_bytes, mime_type = _encode_compressed_audio(wav_bytes, output_format=output_format)
     autographed_sha256 = hashlib.sha256(out_bytes).hexdigest()
 
     return AudioEmbedResult(
         audio_bytes=out_bytes,
-        mime_type="audio/wav",
+        mime_type=mime_type,
         autograph_id=autograph_id.lower(),
         original_sha256=original_sha256,
         autographed_sha256=autographed_sha256,
@@ -187,9 +236,9 @@ def embed_audio(
     )
 
 
-def extract_audio(raw_bytes: bytes, filename: str = "audio.wav") -> AudioExtractResult:
-    samples, _sr, _channels = _decode_to_pcm16(raw_bytes, filename)
-    n_frames = samples.shape[0] // FRAME_SIZE
+def _try_extract_at_offset(ch0: np.ndarray, offset: int) -> AudioExtractResult:
+    shifted = ch0[offset:]
+    n_frames = shifted.shape[0] // FRAME_SIZE
     if n_frames < TOTAL_BITS:
         return AudioExtractResult(
             detected=False,
@@ -200,12 +249,11 @@ def extract_audio(raw_bytes: bytes, filename: str = "audio.wav") -> AudioExtract
         )
 
     usable = n_frames * FRAME_SIZE
-    frames = samples[:usable, 0].reshape(n_frames, FRAME_SIZE)
+    frames = shifted[:usable].reshape(n_frames, FRAME_SIZE)
     spec = np.fft.rfft(frames, axis=1)
     mag = np.abs(spec[:, BAND_START:BAND_END])
     even = mag[:, 0::2]
     odd = mag[:, 1::2]
-    # Normalized pairwise differential vote per frame (invariant to tonal spikes)
     pair_diff = np.sign(even - odd)
     corr = np.mean(pair_diff, axis=1)
 
@@ -235,3 +283,35 @@ def extract_audio(raw_bytes: bytes, filename: str = "audio.wav") -> AudioExtract
         crc_valid=crc_valid,
         frames_sampled=n_frames,
     )
+
+
+def extract_audio(raw_bytes: bytes, filename: str = "audio.m4a") -> AudioExtractResult:
+    samples, _sr, _channels = _decode_to_pcm16(raw_bytes, filename)
+    ch0 = samples[:, 0]
+    n_frames = ch0.shape[0] // FRAME_SIZE
+    if n_frames < TOTAL_BITS:
+        return AudioExtractResult(
+            detected=False,
+            autograph_id=None,
+            confidence=0.0,
+            crc_valid=False,
+            frames_sampled=n_frames,
+        )
+
+    # Try offset 0 first (lossless WAV), then scan sub-frame + priming offsets (AAC/MP3)
+    # Lock onto the first alignment that passes the 16-bit CRC-16 integrity check!
+    offsets = [0] + list(range(128, FRAME_SIZE * 2, 128))
+    best = AudioExtractResult(
+        detected=False,
+        autograph_id=None,
+        confidence=0.0,
+        crc_valid=False,
+        frames_sampled=n_frames,
+    )
+    for off in offsets:
+        res = _try_extract_at_offset(ch0, off)
+        if res.crc_valid and res.confidence > best.confidence:
+            best = res
+            if best.confidence >= 0.7:
+                return best
+    return best

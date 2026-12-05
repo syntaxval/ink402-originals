@@ -578,12 +578,12 @@ export function createApp(options: CreateAppOptions = {}) {
         accessMode,
         pricing,
         summary,
-        mimeType: "audio/wav",
+        mimeType: "audio/mp4",
         autographTier: "perceptual",
         previewPayload: {
-          teaser: `Audio Master (${(bytes.byteLength / 1024).toFixed(0)} KB) • 64-bit FFT Perceptual Autograph embedded on unlock.`,
+          teaser: `Audio Master (${(bytes.byteLength / 1024).toFixed(0)} KB) • 64-bit FFT Perceptual Autograph (.m4a AAC) embedded on unlock.`,
         },
-        fullContent: `data:audio/wav;base64,${Buffer.from(bytes).toString("base64")}`,
+        fullContent: `data:audio/mp4;base64,${Buffer.from(bytes).toString("base64")}`,
         binaryMaster: bytes,
         originalSha256: createHash("sha256").update(bytes).digest("hex"),
       };

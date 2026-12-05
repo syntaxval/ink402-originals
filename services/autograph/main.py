@@ -195,13 +195,19 @@ async def generate_preview(
 async def autograph_audio(
     file: UploadFile = File(...),
     autograph_id: str | None = Form(default=None),
+    output_format: str = Form(default="m4a"),
 ) -> AudioEmbedResponse:
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty audio upload")
     aid = (autograph_id or secrets.token_hex(8)).strip().lower()
     try:
-        res = embed_audio(raw, aid, filename=file.filename or "audio.wav")
+        res = embed_audio(
+            raw,
+            aid,
+            filename=file.filename or "audio.m4a",
+            output_format=output_format,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return AudioEmbedResponse(

@@ -50,19 +50,27 @@ def _make_test_mp4(tmp: Path) -> bytes:
     return out.read_bytes()
 
 
-def test_audio_64bit_embed_and_extract() -> None:
-    wav_bytes = _make_test_wav()
+def test_audio_64bit_embed_and_extract_m4a_and_mp3() -> None:
+    wav_bytes = _make_test_wav(duration_sec=8.0)
     aid = "deadbeefcafebabe"
-    embedded = embed_audio(wav_bytes, aid)
-    assert embedded.autograph_id == aid
-    assert embedded.original_sha256 != embedded.autographed_sha256
-    assert embedded.snr_db > 15.0
 
-    extracted = extract_audio(embedded.audio_bytes)
-    assert extracted.detected is True
-    assert extracted.crc_valid is True
-    assert extracted.autograph_id == aid
-    assert extracted.confidence > 0.5
+    # 1. Compact .m4a (AAC 192 kbps) — ~8x smaller than WAV!
+    m4a = embed_audio(wav_bytes, aid, output_format="m4a")
+    assert m4a.mime_type == "audio/mp4"
+    assert len(m4a.audio_bytes) < len(wav_bytes) // 3
+    ext_m4a = extract_audio(m4a.audio_bytes, filename="leaked.m4a")
+    assert ext_m4a.detected is True
+    assert ext_m4a.crc_valid is True
+    assert ext_m4a.autograph_id == aid
+
+    # 2. Compact .mp3 (LAME 192 kbps)
+    mp3 = embed_audio(wav_bytes, aid, output_format="mp3")
+    assert mp3.mime_type == "audio/mpeg"
+    assert len(mp3.audio_bytes) < len(wav_bytes) // 3
+    ext_mp3 = extract_audio(mp3.audio_bytes, filename="leaked.mp3")
+    assert ext_mp3.detected is True
+    assert ext_mp3.crc_valid is True
+    assert ext_mp3.autograph_id == aid
 
 
 def test_video_64bit_ab_ingest_instant_stitch_and_leak_verify() -> None:

@@ -231,13 +231,13 @@ export async function stampContentWithAutographAsync(
     };
   }
 
-  // 2. 64-bit FFT Perceptual Audio Watermarking + disk cache!
+  // 2. 64-bit FFT Perceptual Audio Watermarking (compact .m4a AAC 192k) + disk cache!
   if (item.kind === "audio" && item.binaryMaster && item.autographTier === "perceptual") {
-    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.wav`);
+    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.m4a`);
     if (fixedAutographId && existsSync(cachePath)) {
       const cachedBytes = readFileSync(cachePath);
       return {
-        stampedContent: `data:audio/wav;base64,${cachedBytes.toString("base64")}`,
+        stampedContent: `data:audio/mp4;base64,${cachedBytes.toString("base64")}`,
         autographId,
         autographedSha256: createHash("sha256").update(cachedBytes).digest("hex"),
       };
