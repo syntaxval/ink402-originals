@@ -32,6 +32,7 @@ import {
   Lock,
   Music,
   PenTool,
+  Play,
   PlusCircle,
   RefreshCw,
   Search,
@@ -78,6 +79,13 @@ function KindIcon({ kind }: { kind: CatalogItemPreview["kind"] }) {
   if (kind === "video") return <Film className="h-4 w-4 text-violet-400" />;
   if (kind === "audio") return <Music className="h-4 w-4 text-rose-400" />;
   return <Code2 className="h-4 w-4 text-emerald-400" />;
+}
+
+function formatUsd(raw: string | number): string {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return "$0.00";
+  if (num > 0 && num < 0.01) return `$${num.toFixed(4).replace(/0+$/, "")}`;
+  return `$${num.toFixed(2)}`;
 }
 
 function getEffectiveTipUsdc(item: CatalogItemPreview, tipBySlug: Record<string, string>): string {
@@ -243,6 +251,8 @@ export function App() {
   const [biddingSlug, setBiddingSlug] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tipBySlug, setTipBySlug] = useState<Record<string, string>>({});
+  const [tipOpenBySlug, setTipOpenBySlug] = useState<Record<string, boolean>>({});
+  const [receiptOpenBySlug, setReceiptOpenBySlug] = useState<Record<string, boolean>>({});
   const [contentText, setContentText] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
@@ -2342,7 +2352,7 @@ export function App() {
                 if (item.pricing.type === "dutch" && !unlocked) {
                   const atFloor = Number(livePriceUsdc) <= Number(item.pricing.floorPriceUsdc);
                   if (atFloor) {
-                    dutchNote = `Dutch Auction • At floor (${item.pricing.floorPriceUsdc} USDC)`;
+                    dutchNote = `Lowest price reached · ${formatUsd(item.pricing.floorPriceUsdc)}`;
                   } else {
                     const intervalSec = item.pricing.intervalSeconds ?? 3600;
                     const elapsedSec = Math.max(
@@ -2356,7 +2366,7 @@ export function App() {
                         : remSec >= 60
                           ? `${Math.floor(remSec / 60)}m ${remSec % 60}s`
                           : `${remSec}s`;
-                    dutchNote = `Dutch Auction • -$${item.pricing.dropPerHourUsdc} in ${remLabel} (floor $${item.pricing.floorPriceUsdc})`;
+                    dutchNote = `Drops ${formatUsd(item.pricing.dropPerHourUsdc)} in ${remLabel}`;
                   }
                 }
                 const previewImage =
@@ -2367,386 +2377,501 @@ export function App() {
                   typeof item.previewPayload.teaser === "string"
                     ? item.previewPayload.teaser
                     : null;
+                const effectiveTip = getEffectiveTipUsdc(item, tipBySlug);
+                const tipNumber = Number(effectiveTip);
+                const totalWithTip =
+                  Number(livePriceUsdc) + (Number.isFinite(tipNumber) ? tipNumber : 0);
+                const showTipPicker =
+                  item.pricing.type === "pwyw" ||
+                  Boolean(tipOpenBySlug[item.slug]) ||
+                  tipNumber > 0;
+                const showReceipt = devMode || Boolean(receiptOpenBySlug[item.slug]);
 
                 return (
                   <article
                     key={item.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-slate-700"
+                    className="group flex flex-col overflow-hidden rounded-3xl border border-slate-800/80 bg-slate-900/50 shadow-lg shadow-black/25 transition duration-300 hover:-translate-y-0.5 hover:border-slate-700/90 hover:bg-slate-900/75 hover:shadow-xl hover:shadow-black/40"
                   >
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-1 text-xs font-medium capitalize text-slate-300">
-                          <KindIcon kind={item.kind} />
-                          {item.kind}
+                    {/* Visual-First Edge-to-Edge Media Stage */}
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-950">
+                      {/* Top-Left Category Glass Pill */}
+                      <span className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium capitalize text-slate-200 backdrop-blur-md">
+                        <KindIcon kind={item.kind} />
+                        {item.kind}
+                      </span>
+
+                      {/* Top-Right Price / Owned Glass Pill */}
+                      {item.unlocked || unlocked ? (
+                        <span className="pointer-events-none absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 backdrop-blur-md">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Owned
                         </span>
-                        <span className="font-mono text-sm font-semibold text-amber-300">
-                          {livePriceUsdc} USDC
+                      ) : (
+                        <span className="pointer-events-none absolute right-3 top-3 z-10 rounded-full border border-white/10 bg-slate-950/75 px-3 py-1 font-mono text-xs font-semibold tabular-nums text-amber-300 backdrop-blur-md">
+                          {item.pricing.type === "pwyw"
+                            ? `From ${formatUsd(livePriceUsdc)}`
+                            : formatUsd(livePriceUsdc)}
                         </span>
-                      </div>
-                      {dutchNote && (
-                        <div className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 font-mono text-[11px] text-amber-200">
+                      )}
+
+                      {/* Live Dutch Price-Drop Pill (bottom-left of media stage) */}
+                      {dutchNote && !unlocked && (
+                        <span className="pointer-events-none absolute bottom-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-slate-950/80 px-2.5 py-1 font-mono text-[11px] font-medium text-amber-200 backdrop-blur-md">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
                           {dutchNote}
-                        </div>
+                        </span>
                       )}
 
-                      <div>
-                        <h3 className="text-base font-semibold text-slate-100">{item.title}</h3>
-                        <p className="mt-0.5 text-xs text-slate-400">by {item.creatorName}</p>
-                      </div>
-
-                      <p className="text-xs leading-relaxed text-slate-300">{item.summary}</p>
-
-                      {isAutoLoadingOwned && (
-                        <div className="flex h-44 items-center justify-center gap-2 rounded-xl border border-emerald-500/20 bg-slate-950/70 text-xs text-emerald-300">
+                      {/* Stage Content */}
+                      {isAutoLoadingOwned ? (
+                        <div className="flex h-full w-full items-center justify-center gap-2 bg-slate-950 text-xs text-emerald-300">
                           <Loader2 className="h-4 w-4 animate-spin" />
-                          Loading your verified copy…
+                          Loading your copy…
                         </div>
-                      )}
-
-                      {previewImage && !unlocked && !isAutoLoadingOwned && (
+                      ) : unlocked ? (
+                        item.kind === "photo" ? (
+                          <img
+                            src={
+                              unlocked.content.startsWith("data:")
+                                ? unlocked.content
+                                : `data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`
+                            }
+                            alt={item.title}
+                            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.02]"
+                          />
+                        ) : item.kind === "video" ? (
+                          <video
+                            src={unlocked.content}
+                            controls
+                            playsInline
+                            className="h-full w-full bg-black object-contain"
+                          >
+                            <track kind="captions" />
+                          </video>
+                        ) : item.kind === "audio" ? (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-gradient-to-br from-rose-950/50 via-slate-950 to-amber-950/30 px-5 pt-8">
+                            <div className="flex items-end gap-1 h-7">
+                              {[45, 85, 60, 100, 70, 90, 50, 75, 40].map((h) => (
+                                <span
+                                  key={h}
+                                  style={{ height: `${h}%` }}
+                                  className="w-1 rounded-full bg-rose-400/80"
+                                />
+                              ))}
+                            </div>
+                            <audio src={unlocked.content} controls className="w-full h-9">
+                              <track kind="captions" />
+                            </audio>
+                          </div>
+                        ) : (
+                          <pre className="h-full w-full overflow-auto bg-slate-950 px-5 pb-4 pt-12 font-mono text-[11px] leading-relaxed text-slate-200 whitespace-pre-wrap">
+                            {unlocked.content}
+                          </pre>
+                        )
+                      ) : previewImage ? (
                         <img
                           src={previewImage}
                           alt={item.title}
-                          className="w-full rounded-xl border border-slate-800 object-cover"
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
                         />
-                      )}
-
-                      {teaser && !unlocked && !isAutoLoadingOwned && (
-                        <blockquote className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs italic text-slate-400">
-                          “{teaser}”
-                        </blockquote>
-                      )}
-
-                      {item.kind === "dataset" && !unlocked && !isAutoLoadingOwned && (
-                        <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-emerald-300/80">
-                          {JSON.stringify(item.previewPayload.sampleSchema, null, 2)}
-                        </pre>
-                      )}
-
-                      {unlocked && (
-                        <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                            <CheckCircle2 className="h-4 w-4" />
-                            {unlocked.reusedEntitlement
-                              ? "Purchase Verified"
-                              : "Unlocked & Autographed!"}
+                      ) : item.kind === "video" ? (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 bg-gradient-to-br from-violet-950/60 via-slate-950 to-slate-950">
+                          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-violet-400/30 bg-violet-500/15 text-violet-200 shadow-lg shadow-violet-950/50 transition group-hover:scale-105 group-hover:bg-violet-500/25">
+                            <Play className="ml-0.5 h-5 w-5 fill-current" />
                           </div>
-
-                          {item.kind === "photo" ? (
-                            <img
-                              src={
-                                unlocked.content.startsWith("data:")
-                                  ? unlocked.content
-                                  : `data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`
-                              }
-                              alt={item.title}
-                              className="w-full rounded-lg border border-emerald-500/20"
-                            />
-                          ) : item.kind === "video" ? (
-                            <video
-                              src={unlocked.content}
-                              controls
-                              playsInline
-                              className="w-full rounded-lg border border-emerald-500/20 bg-black"
-                            >
-                              <track kind="captions" />
-                            </video>
-                          ) : item.kind === "audio" ? (
-                            <audio src={unlocked.content} controls className="w-full">
-                              <track kind="captions" />
-                            </audio>
-                          ) : (
-                            <pre className="max-h-44 overflow-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 whitespace-pre-wrap">
-                              {unlocked.content}
-                            </pre>
-                          )}
-
-                          {unlocked.autograph && (
-                            <div className="space-y-1 rounded-lg bg-slate-950/80 p-2 font-mono text-[10px] text-slate-400">
-                              <div className="flex items-center justify-between gap-2 text-amber-300">
-                                <span className="flex items-center gap-1">
-                                  <ShieldCheck className="h-3.5 w-3.5" />
-                                  Autograph: {unlocked.autograph.autographId.slice(0, 14)}…
-                                </span>
-                                {unlocked.receipt?.explorerUrl && (
-                                  <a
-                                    href={unlocked.receipt.explorerUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
-                                  >
-                                    Stellar Expert
-                                    <ExternalLink className="h-3 w-3" />
-                                  </a>
-                                )}
-                              </div>
-                              <div className="truncate">
-                                Orig SHA-256: {unlocked.autograph.originalSha256}
-                              </div>
-                              <div className="truncate">
-                                Copy SHA-256: {unlocked.autograph.autographedSha256}
-                              </div>
-                              {unlocked.receipt?.split && (
-                                <div className="flex items-center justify-between gap-2 pt-1 text-violet-300 border-t border-slate-800/80">
-                                  <span className="truncate">
-                                    Split: {unlocked.receipt.split.creatorAmountUsdc} creator
-                                    {Number(unlocked.receipt.split.tipUsdc) > 0
-                                      ? ` (incl. ${unlocked.receipt.split.tipUsdc} tip, 0% fee)`
-                                      : ""}{" "}
-                                    + {unlocked.receipt.split.feeAmountUsdc} treasury (
-                                    {(unlocked.receipt.split.feeBps / 100).toFixed(1)}%)
-                                  </span>
-                                  <a
-                                    href={unlocked.receipt.split.splitterExplorerUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex shrink-0 items-center gap-1 text-violet-300 underline hover:text-violet-200"
-                                  >
-                                    Splitter
-                                    <ExternalLink className="h-3 w-3" />
-                                  </a>
-                                </div>
-                              )}
-                            </div>
-                          )}
+                          <span className="text-[11px] font-medium text-violet-200/70">
+                            Original Master Video
+                          </span>
+                        </div>
+                      ) : item.kind === "audio" ? (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-rose-950/50 via-slate-950 to-amber-950/25">
+                          <div className="flex items-end gap-1.5 h-10">
+                            {[35, 70, 50, 95, 65, 100, 55, 80, 45, 75, 40].map((h) => (
+                              <span
+                                key={h}
+                                style={{ height: `${h}%` }}
+                                className="w-1.5 rounded-full bg-gradient-to-t from-rose-500/60 to-amber-300/80 transition group-hover:opacity-100 opacity-80"
+                              />
+                            ))}
+                          </div>
+                          <span className="text-[11px] font-medium text-rose-200/70">
+                            Lossless Studio Audio
+                          </span>
+                        </div>
+                      ) : teaser ? (
+                        <div className="relative flex h-full w-full flex-col justify-center bg-gradient-to-br from-amber-950/25 via-slate-950 to-slate-950 px-6 pt-8">
+                          <p className="line-clamp-4 font-serif text-sm italic leading-relaxed text-slate-300/90">
+                            “{teaser}”
+                          </p>
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-slate-950 to-transparent"
+                          />
+                        </div>
+                      ) : item.kind === "dataset" ? (
+                        <div className="relative h-full w-full bg-slate-950 px-5 pt-11">
+                          <pre className="overflow-hidden font-mono text-[10px] leading-relaxed text-emerald-300/75">
+                            {JSON.stringify(item.previewPayload.sampleSchema, null, 2)}
+                          </pre>
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950 to-transparent"
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-slate-950 text-slate-600">
+                          <KindIcon kind={item.kind} />
                         </div>
                       )}
                     </div>
 
-                    {item.pricing.type === "english_auction" && !unlocked ? (
-                      (() => {
-                        const a = auctionMap[item.slug];
-                        const endMs = a
-                          ? a.endTimestamp * 1000
-                          : new Date(item.pricing.endsAtIso).getTime();
-                        const remSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
-                        const isEnded = remSec === 0;
-                        const minBid = a?.nextMinBidUsdc ?? item.pricing.reservePriceUsdc;
-                        const bidInput = bidAmountBySlug[item.slug] ?? minBid;
-                        const isLeader = Boolean(
-                          a?.highestBidder && a.highestBidder === activeAddress,
-                        );
-                        return (
-                          <div className="mt-4 space-y-2.5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
-                                <Gavel className="h-3.5 w-3.5" />
-                                1-of-1 English Auction
-                              </span>
-                              <span className="font-mono text-amber-200">
-                                {a?.settled
-                                  ? "Settled"
-                                  : isEnded
-                                    ? "Ended — Ready to Settle"
-                                    : `Ends in ${remSec}s`}
-                              </span>
-                            </div>
+                    {/* Card Body */}
+                    <div className="flex flex-1 flex-col justify-between p-5">
+                      <div className="space-y-2">
+                        <div>
+                          <h3 className="text-[15px] font-semibold leading-snug tracking-tight text-slate-50">
+                            {item.title}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-400">by {item.creatorName}</p>
+                        </div>
 
-                            <div className="space-y-1 font-mono text-[11px] text-slate-300">
-                              <div className="flex justify-between">
-                                <span>
-                                  Highest:{" "}
-                                  <strong className="text-amber-200">
-                                    {a && a.bidCount > 0
-                                      ? `${a.highestBidUsdc} USDC`
-                                      : "No bids yet"}
-                                  </strong>
-                                </span>
-                                <span className="text-slate-400">{a?.bidCount ?? 0} bids</span>
-                              </div>
-                              {a?.highestBidder && (
-                                <div className="truncate text-[10px] text-slate-400">
-                                  Leader:{" "}
-                                  <span
-                                    className={isLeader ? "text-emerald-300 font-semibold" : ""}
-                                  >
-                                    {isLeader
-                                      ? "YOU (Winning!)"
-                                      : `${a.highestBidder.slice(0, 8)}…${a.highestBidder.slice(-6)}`}
-                                  </span>
+                        <p className="line-clamp-2 text-xs leading-relaxed text-slate-400">
+                          {item.summary}
+                        </p>
+
+                        {/* Collapsible Receipt & Provenance on Unlocked Cards */}
+                        {unlocked?.autograph && (
+                          <div className="pt-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReceiptOpenBySlug((prev) => ({
+                                  ...prev,
+                                  [item.slug]: !prev[item.slug],
+                                }))
+                              }
+                              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-1.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/10"
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                Autographed to you · Receipt
+                              </span>
+                              <ChevronDown
+                                className={`h-3.5 w-3.5 transition-transform ${
+                                  showReceipt ? "rotate-180" : ""
+                                }`}
+                              />
+                            </button>
+
+                            {showReceipt && (
+                              <div className="mt-2 space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/90 p-3 font-mono text-[10px] text-slate-400">
+                                <div className="flex items-center justify-between gap-2 text-amber-300">
+                                  <span>ID: {unlocked.autograph.autographId.slice(0, 14)}…</span>
+                                  {unlocked.receipt?.explorerUrl && (
+                                    <a
+                                      href={unlocked.receipt.explorerUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                                    >
+                                      Proof
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  )}
                                 </div>
-                              )}
-                            </div>
+                                <div className="truncate">
+                                  Orig: {unlocked.autograph.originalSha256}
+                                </div>
+                                <div className="truncate">
+                                  Copy: {unlocked.autograph.autographedSha256}
+                                </div>
+                                {unlocked.receipt?.split && (
+                                  <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-violet-300">
+                                    <span className="truncate">
+                                      Creator {formatUsd(unlocked.receipt.split.creatorAmountUsdc)}
+                                      {Number(unlocked.receipt.split.tipUsdc) > 0
+                                        ? ` (incl. ${formatUsd(unlocked.receipt.split.tipUsdc)} tip)`
+                                        : ""}{" "}
+                                      · Fee {formatUsd(unlocked.receipt.split.feeAmountUsdc)}
+                                    </span>
+                                    <a
+                                      href={unlocked.receipt.split.splitterExplorerUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex shrink-0 items-center gap-1 hover:underline"
+                                    >
+                                      Splitter
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
 
-                            {!isEnded && !a?.settled ? (
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="text"
-                                  inputMode="decimal"
-                                  aria-label={`Bid amount in USDC for ${item.title}`}
-                                  value={bidInput}
-                                  onChange={(e) =>
-                                    setBidAmountBySlug((prev) => ({
-                                      ...prev,
-                                      [item.slug]: e.target.value.replace(/[^0-9.]/g, ""),
-                                    }))
-                                  }
-                                  className="w-24 rounded-lg border border-amber-400/30 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-amber-100"
-                                />
+                      {/* Card Footer Actions */}
+                      {item.pricing.type === "english_auction" && !unlocked ? (
+                        (() => {
+                          const a = auctionMap[item.slug];
+                          const endMs = a
+                            ? a.endTimestamp * 1000
+                            : new Date(item.pricing.endsAtIso).getTime();
+                          const remSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+                          const isEnded = remSec === 0;
+                          const minBid = a?.nextMinBidUsdc ?? item.pricing.reservePriceUsdc;
+                          const bidInput = bidAmountBySlug[item.slug] ?? minBid;
+                          const isLeader = Boolean(
+                            a?.highestBidder && a.highestBidder === activeAddress,
+                          );
+                          return (
+                            <div className="mt-4 space-y-3 rounded-2xl border border-amber-400/25 bg-amber-400/5 p-3.5">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                                  <Gavel className="h-3.5 w-3.5" />
+                                  1-of-1 Exclusive
+                                </span>
+                                <span className="font-mono font-medium text-amber-200 tabular-nums">
+                                  {a?.settled ? "Settled" : isEnded ? "Ended" : `${remSec}s left`}
+                                </span>
+                              </div>
+
+                              <div className="flex items-baseline justify-between">
+                                <div>
+                                  <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                                    {a && a.bidCount > 0 ? "Current Bid" : "Reserve"}
+                                  </div>
+                                  <div className="font-mono text-base font-semibold tabular-nums text-slate-100">
+                                    {a && a.bidCount > 0
+                                      ? formatUsd(a.highestBidUsdc)
+                                      : formatUsd(item.pricing.reservePriceUsdc)}
+                                  </div>
+                                </div>
+                                <div className="text-right text-[11px]">
+                                  <div className="text-slate-400">{a?.bidCount ?? 0} bids</div>
+                                  {a?.highestBidder && (
+                                    <div
+                                      className={
+                                        isLeader
+                                          ? "font-semibold text-emerald-300"
+                                          : "font-mono text-[10px] text-slate-500"
+                                      }
+                                    >
+                                      {isLeader
+                                        ? "You’re winning"
+                                        : `${a.highestBidder.slice(0, 5)}…${a.highestBidder.slice(-4)}`}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              {!isEnded && !a?.settled ? (
+                                <div className="flex items-center gap-2">
+                                  <div className="relative w-24">
+                                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-500">
+                                      $
+                                    </span>
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label={`Bid amount in USD for ${item.title}`}
+                                      value={bidInput}
+                                      onChange={(e) =>
+                                        setBidAmountBySlug((prev) => ({
+                                          ...prev,
+                                          [item.slug]: e.target.value.replace(/[^0-9.]/g, ""),
+                                        }))
+                                      }
+                                      className="w-full rounded-xl border border-amber-400/30 bg-slate-950 py-2 pl-6 pr-2 font-mono text-xs text-amber-100"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      bidMutation.mutate({ slug: item.slug, amountUsdc: bidInput })
+                                    }
+                                    disabled={biddingSlug === item.slug}
+                                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+                                  >
+                                    {biddingSlug === item.slug ? (
+                                      <>
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        Placing bid…
+                                      </>
+                                    ) : (
+                                      <>Place Bid</>
+                                    )}
+                                  </button>
+                                </div>
+                              ) : !a?.settled ? (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    bidMutation.mutate({ slug: item.slug, amountUsdc: bidInput })
-                                  }
+                                  onClick={() => settleAuctionMutation.mutate(item)}
                                   disabled={biddingSlug === item.slug}
-                                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+                                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-60"
                                 >
                                   {biddingSlug === item.slug ? (
                                     <>
                                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                      Bidding…
+                                      Settling…
+                                    </>
+                                  ) : (
+                                    "Claim Exclusive Master"
+                                  )}
+                                </button>
+                              ) : (
+                                <div className="text-[11px] text-slate-400">
+                                  Awarded to{" "}
+                                  <span className="font-mono text-amber-200">
+                                    {a.highestBidder?.slice(0, 6)}…{a.highestBidder?.slice(-4)}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <div className="mt-5 space-y-3">
+                          {/* Progressive Disclosure Tip Bar */}
+                          {(!item.unlocked || item.accessMode === "pay_per_call") &&
+                            (showTipPicker ? (
+                              <div className="space-y-2 rounded-2xl border border-slate-800/90 bg-slate-950/70 p-3">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="inline-flex items-center gap-1 font-medium text-rose-300">
+                                    <Heart className="h-3 w-3" />
+                                    {item.pricing.type === "pwyw"
+                                      ? "Pay what you want"
+                                      : "Add a tip · 100% to creator"}
+                                  </span>
+                                  {item.pricing.type !== "pwyw" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTipBySlug((prev) => ({ ...prev, [item.slug]: "0" }));
+                                        setTipOpenBySlug((prev) => ({
+                                          ...prev,
+                                          [item.slug]: false,
+                                        }));
+                                      }}
+                                      className="cursor-pointer text-[10px] text-slate-500 hover:text-slate-300"
+                                    >
+                                      Hide
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {["0", "0.50", "1.00", "5.00"].map((preset) => {
+                                    const isSelected = Number(effectiveTip) === Number(preset);
+                                    return (
+                                      <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() =>
+                                          setTipBySlug((prev) => ({
+                                            ...prev,
+                                            [item.slug]: preset,
+                                          }))
+                                        }
+                                        className={`cursor-pointer rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition ${
+                                          isSelected
+                                            ? "bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/40"
+                                            : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                                        }`}
+                                      >
+                                        {preset === "0" ? "$0" : `+$${Number(preset)}`}
+                                      </button>
+                                    );
+                                  })}
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    aria-label={`Custom tip in USD for ${item.title}`}
+                                    placeholder="Other"
+                                    value={tipBySlug[item.slug] ?? ""}
+                                    onChange={(e) => {
+                                      const val = e.target.value.replace(/[^0-9.]/g, "");
+                                      setTipBySlug((prev) => ({ ...prev, [item.slug]: val }));
+                                    }}
+                                    className="w-16 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTipOpenBySlug((prev) => ({ ...prev, [item.slug]: true }))
+                                  }
+                                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-rose-300"
+                                >
+                                  <Heart className="h-3 w-3" />
+                                  Add a tip
+                                </button>
+                              </div>
+                            ))}
+
+                          {/* Primary Apple-Clean CTA Button */}
+                          <div className="flex items-center gap-2">
+                            {unlocked && item.accessMode === "unlock_once" ? (
+                              <button
+                                type="button"
+                                onClick={() => handleDownload(item, unlocked)}
+                                className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/35 transition hover:bg-emerald-500/25"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                Download Copy
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => unlockMutation.mutate(item)}
+                                  disabled={unlockMutation.isPending || isAutoLoadingOwned}
+                                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition disabled:opacity-60 ${
+                                    item.unlocked
+                                      ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/35 hover:bg-emerald-500/25"
+                                      : "bg-slate-50 text-slate-950 shadow-sm hover:bg-white"
+                                  }`}
+                                >
+                                  {unlockingSlug === item.slug ? (
+                                    <>
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      {item.unlocked ? "Opening copy…" : "Unlocking…"}
                                     </>
                                   ) : (
                                     <>
-                                      <Gavel className="h-3.5 w-3.5" />
-                                      Place Bid (min {minBid})
+                                      {item.unlocked ? (
+                                        <Unlock className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <Lock className="h-3.5 w-3.5" />
+                                      )}
+                                      {item.accessMode === "pay_per_call"
+                                        ? `Run Query · ${formatUsd(totalWithTip)}`
+                                        : item.unlocked
+                                          ? "Open Your Copy"
+                                          : `Unlock · ${formatUsd(totalWithTip)}`}
                                     </>
                                   )}
                                 </button>
-                              </div>
-                            ) : !a?.settled ? (
-                              <button
-                                type="button"
-                                onClick={() => settleAuctionMutation.mutate(item)}
-                                disabled={biddingSlug === item.slug}
-                                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-60"
-                              >
-                                {biddingSlug === item.slug ? (
-                                  <>
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    Settling on Soroban…
-                                  </>
-                                ) : (
-                                  "Settle Auction & Claim Exclusive Master"
+
+                                {unlocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownload(item, unlocked)}
+                                    className="inline-flex cursor-pointer items-center justify-center rounded-full border border-slate-700 bg-slate-800 p-2.5 text-slate-200 transition hover:bg-slate-700"
+                                    title="Download autographed copy"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                  </button>
                                 )}
-                              </button>
-                            ) : (
-                              <div className="text-[11px] text-slate-400">
-                                Exclusive rights awarded to{" "}
-                                <span className="font-mono text-amber-200">
-                                  {a.highestBidder?.slice(0, 8)}…
-                                </span>
-                              </div>
+                              </>
                             )}
                           </div>
-                        );
-                      })()
-                    ) : (
-                      <>
-                        {(!item.unlocked || item.accessMode === "pay_per_call") && (
-                          <div className="mt-4 space-y-1.5 rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5">
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="inline-flex items-center gap-1 font-medium text-rose-300">
-                                <Heart className="h-3 w-3" />
-                                {item.pricing.type === "pwyw"
-                                  ? `Pay-What-You-Want (min ${item.currentPriceUsdc})`
-                                  : "Optional Fan Tip"}
-                              </span>
-                              <span className="text-[10px] text-slate-400">
-                                100% creator · 0% fee
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {["0", "0.50", "1.00", "5.00"].map((preset) => {
-                                const activeTip = getEffectiveTipUsdc(item, tipBySlug);
-                                const isSelected = Number(activeTip) === Number(preset);
-                                return (
-                                  <button
-                                    key={preset}
-                                    type="button"
-                                    onClick={() =>
-                                      setTipBySlug((prev) => ({ ...prev, [item.slug]: preset }))
-                                    }
-                                    className={`cursor-pointer rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition ${
-                                      isSelected
-                                        ? "bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50"
-                                        : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                                    }`}
-                                  >
-                                    {preset === "0" ? "No tip" : `+$${preset}`}
-                                  </button>
-                                );
-                              })}
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                aria-label={`Custom tip in USDC for ${item.title}`}
-                                placeholder="Custom"
-                                value={tipBySlug[item.slug] ?? ""}
-                                onChange={(e) => {
-                                  const val = e.target.value.replace(/[^0-9.]/g, "");
-                                  setTipBySlug((prev) => ({ ...prev, [item.slug]: val }));
-                                }}
-                                className="w-16 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-800/80">
-                          {unlocked && item.accessMode === "unlock_once" ? (
-                            <button
-                              type="button"
-                              onClick={() => handleDownload(item, unlocked)}
-                              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/40 transition hover:bg-emerald-500/30"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              Download Autographed Copy
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => unlockMutation.mutate(item)}
-                                disabled={unlockMutation.isPending || isAutoLoadingOwned}
-                                className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${
-                                  item.unlocked
-                                    ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
-                                    : "bg-slate-100 text-slate-950 hover:bg-white"
-                                }`}
-                              >
-                                {unlockingSlug === item.slug ? (
-                                  <>
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    {item.unlocked
-                                      ? "Loading Owned Copy (Free)…"
-                                      : "Settling on Stellar (~5s)…"}
-                                  </>
-                                ) : (
-                                  <>
-                                    {item.unlocked ? (
-                                      <Unlock className="h-3.5 w-3.5" />
-                                    ) : (
-                                      <Lock className="h-3.5 w-3.5" />
-                                    )}
-                                    {item.accessMode === "pay_per_call"
-                                      ? Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                        ? `Call API (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                        : `Call API (${livePriceUsdc} USDC)`
-                                      : item.unlocked
-                                        ? "Owned — Open Copy (Free)"
-                                        : Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                          ? `Unlock (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                          : `Unlock for ${livePriceUsdc} USDC`}
-                                  </>
-                                )}
-                              </button>
-
-                              {unlocked && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownload(item, unlocked)}
-                                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                                  title="Download autographed file"
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </>
-                          )}
                         </div>
-                      </>
-                    )}
+                      )}
+                    </div>
                   </article>
                 );
               })}
