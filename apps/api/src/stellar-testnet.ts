@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   atomicUnitsToUsdc,
   getStellarExplorerContractUrl,
@@ -328,6 +328,16 @@ export class StellarTestnetRelayer {
     };
   }
 
+  private buildSaltedCommitment(itemSlug: string): { commitment: string; memo: string } {
+    const salt = randomBytes(16).toString("hex");
+    const digest = createHash("sha256").update(`ink402:${itemSlug}:${salt}`).digest("hex");
+    // Opaque 32-char commitment for Soroban contracts, 28-byte max memo for classic Ledger clear-sign
+    return {
+      commitment: `c:${digest.slice(0, 32)}`,
+      memo: `ink402:${digest.slice(0, 21)}`,
+    };
+  }
+
   private computeLocalSplit(
     amountAtomic: bigint,
     tipAtomic: bigint,
@@ -534,9 +544,10 @@ export class StellarTestnetRelayer {
       init.splitterFeeBps,
     );
 
+    const { commitment, memo } = this.buildSaltedCommitment(params.creatorSlug);
+
     // Clear-signed 2-op atomic split for Ledger Nano S v5.5 (no Hash/Blind signing needed!)
     if (params.clearSignOnly && treasuryAddress) {
-      const memoText = `ink402:${params.creatorSlug}`.slice(0, 28);
       const txBuilder = new TransactionBuilder(buyerAccount, {
         fee: "0",
         networkPassphrase: Networks.TESTNET,
@@ -556,7 +567,7 @@ export class StellarTestnetRelayer {
           }),
         );
       }
-      const innerTx = txBuilder.addMemo(Memo.text(memoText)).setTimeout(120).build();
+      const innerTx = txBuilder.addMemo(Memo.text(memo)).setTimeout(120).build();
 
       return {
         innerTxXdr: innerTx.toXDR(),
@@ -588,7 +599,7 @@ export class StellarTestnetRelayer {
             new Address(usdcSacId).toScVal(),
             nativeToScVal(amountAtomic, { type: "i128" }),
             nativeToScVal(tipAtomic, { type: "i128" }),
-            nativeToScVal(params.creatorSlug, { type: "string" }),
+            nativeToScVal(commitment, { type: "string" }),
           ),
         )
         .setTimeout(90)
@@ -612,7 +623,6 @@ export class StellarTestnetRelayer {
     }
 
     // Fallback: classic Stellar payment if no Soroban splitter is deployed
-    const memoText = `ink402:${params.creatorSlug}`.slice(0, 28);
     const innerTx = new TransactionBuilder(buyerAccount, {
       fee: "0",
       networkPassphrase: Networks.TESTNET,
@@ -624,7 +634,7 @@ export class StellarTestnetRelayer {
           amount: params.amountUsdc,
         }),
       )
-      .addMemo(Memo.text(memoText))
+      .addMemo(Memo.text(memo))
       .setTimeout(90)
       .build();
 
@@ -780,6 +790,7 @@ export class StellarTestnetRelayer {
       init.splitterFeeBps,
     );
 
+    const { commitment } = this.buildSaltedCommitment(params.creatorSlug);
     const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
     const splitter = new Contract(init.splitterContractId);
     const simTx = new TransactionBuilder(relayerAccount, {
@@ -794,7 +805,7 @@ export class StellarTestnetRelayer {
           new Address(init.usdcSacId).toScVal(),
           nativeToScVal(amountAtomic, { type: "i128" }),
           nativeToScVal(tipAtomic, { type: "i128" }),
-          nativeToScVal(params.creatorSlug, { type: "string" }),
+          nativeToScVal(commitment, { type: "string" }),
         ),
       )
       .setTimeout(90)
@@ -1400,6 +1411,7 @@ export class StellarTestnetRelayer {
       };
     }
 
+    const { commitment } = this.buildSaltedCommitment(params.creatorSlug);
     const agentAccount = await this.horizon.loadAccount(params.agentAddress);
     const vault = new Contract(init.budgetVaultContractId);
     const rawTx = new TransactionBuilder(agentAccount, {
@@ -1413,7 +1425,7 @@ export class StellarTestnetRelayer {
           new Address(payTo).toScVal(),
           nativeToScVal(amountAtomic, { type: "i128" }),
           nativeToScVal(tipAtomic, { type: "i128" }),
-          nativeToScVal(params.creatorSlug, { type: "string" }),
+          nativeToScVal(commitment, { type: "string" }),
         ),
       )
       .setTimeout(90)
