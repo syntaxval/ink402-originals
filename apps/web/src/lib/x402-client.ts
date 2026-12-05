@@ -326,11 +326,13 @@ export async function publishCreatorItem(form: FormData): Promise<CatalogItemPre
 }
 
 export interface AutographVerifyResult {
+  mediaType?: "image" | "audio" | "video";
   detected: boolean;
   autographId: string | null;
   confidence: number;
   crcValid: boolean;
   blocksSampled: number;
+  variantSequence?: string;
   matchedPurchase: {
     autographId: string;
     itemSlug: string;

@@ -16,7 +16,13 @@ import {
 import { SessionKeySigner, verifyEd25519AuthEntrySignature } from "@ink402/signers";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { generateImagePreviewWithSidecar, verifyImageWithSidecar } from "./autograph-client.js";
+import {
+  generateImagePreviewWithSidecar,
+  ingestVideoAbWithSidecar,
+  verifyAudioWithSidecar,
+  verifyImageWithSidecar,
+  verifyVideoAbWithSidecar,
+} from "./autograph-client.js";
 import { DEMO_CATALOG, type SeededCatalogItem } from "./catalog.js";
 import { StellarTestnetRelayer } from "./stellar-testnet.js";
 import { type Ink402Store, MemoryStore, PostgresStore } from "./store.js";
@@ -531,7 +537,57 @@ export function createApp(options: CreateAppOptions = {}) {
     const file = body.file;
     let newItem: SeededCatalogItem;
 
-    if (kind === "photo" && file instanceof File) {
+    if (kind === "video" && file instanceof File) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (bytes.byteLength === 0) {
+        return c.json({ error: "Uploaded video file is empty" }, 400);
+      }
+      const ingested = await ingestVideoAbWithSidecar(bytes, file.name, slug, currentPrice);
+      newItem = {
+        id: `item-${slug}`,
+        slug,
+        title,
+        creatorName,
+        creatorAddress,
+        kind: "video",
+        accessMode,
+        pricing,
+        summary,
+        mimeType: "video/mp4",
+        autographTier: "perceptual",
+        previewPayload: {
+          previewDataUri: ingested.previewDataUri,
+          resolution: `${ingested.width}×${ingested.height} • ${ingested.durationSec}s (64-bit A/B Pre-Segmented)`,
+          license: "Creator Studio 64-Bit A/B Forensic Video",
+        },
+        fullContent: "",
+        originalSha256: ingested.originalSha256,
+      };
+    } else if (kind === "audio" && file instanceof File) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (bytes.byteLength === 0) {
+        return c.json({ error: "Uploaded audio file is empty" }, 400);
+      }
+      newItem = {
+        id: `item-${slug}`,
+        slug,
+        title,
+        creatorName,
+        creatorAddress,
+        kind: "audio",
+        accessMode,
+        pricing,
+        summary,
+        mimeType: "audio/wav",
+        autographTier: "perceptual",
+        previewPayload: {
+          teaser: `Audio Master (${(bytes.byteLength / 1024).toFixed(0)} KB) • 64-bit FFT Perceptual Autograph embedded on unlock.`,
+        },
+        fullContent: `data:audio/wav;base64,${Buffer.from(bytes).toString("base64")}`,
+        binaryMaster: bytes,
+        originalSha256: createHash("sha256").update(bytes).digest("hex"),
+      };
+    } else if (kind === "photo" && file instanceof File) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (bytes.byteLength === 0) {
         return c.json({ error: "Uploaded image file is empty" }, 400);
@@ -988,14 +1044,53 @@ export function createApp(options: CreateAppOptions = {}) {
     const body = await c.req.parseBody();
     const file = body.file;
     if (!(file instanceof File)) {
-      return c.json({ error: "Expected multipart form field 'file' with an image" }, 400);
+      return c.json({ error: "Expected multipart form field 'file' with media" }, 400);
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const nameLower = file.name.toLowerCase();
+    const typeLower = file.type.toLowerCase();
+
+    if (typeLower.startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v)$/.test(nameLower)) {
+      const extracted = await verifyVideoAbWithSidecar(bytes, file.name);
+      const record = extracted.autographId ? await store.getAutograph(extracted.autographId) : null;
+      return c.json({
+        mediaType: "video",
+        detected: extracted.detected,
+        autographId: extracted.autographId,
+        confidence: extracted.confidence,
+        crcValid: extracted.detected,
+        blocksSampled: extracted.segmentsSampled,
+        variantSequence: extracted.variantSequence,
+        matchedPurchase: record,
+        explorerUrl: record
+          ? getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, record.txHash)
+          : null,
+      });
+    }
+
+    if (typeLower.startsWith("audio/") || /\.(wav|mp3|m4a|ogg|flac|aac)$/.test(nameLower)) {
+      const extracted = await verifyAudioWithSidecar(bytes, file.name);
+      const record = extracted.autographId ? await store.getAutograph(extracted.autographId) : null;
+      return c.json({
+        mediaType: "audio",
+        detected: extracted.detected,
+        autographId: extracted.autographId,
+        confidence: extracted.confidence,
+        crcValid: extracted.crcValid,
+        blocksSampled: extracted.framesSampled,
+        matchedPurchase: record,
+        explorerUrl: record
+          ? getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, record.txHash)
+          : null,
+      });
+    }
+
     const extracted = await verifyImageWithSidecar(bytes, file.name);
     const record = extracted.autographId ? await store.getAutograph(extracted.autographId) : null;
 
     return c.json({
+      mediaType: "image",
       detected: extracted.detected,
       autographId: extracted.autographId,
       confidence: extracted.confidence,

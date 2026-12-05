@@ -14,11 +14,13 @@ import {
   Cpu,
   Download,
   ExternalLink,
+  Film,
   Fingerprint,
   Heart,
   Image as ImageIcon,
   Loader2,
   Lock,
+  Music,
   PlusCircle,
   RefreshCw,
   SearchCheck,
@@ -56,6 +58,8 @@ import {
 function KindIcon({ kind }: { kind: CatalogItemPreview["kind"] }) {
   if (kind === "recipe") return <Utensils className="h-4 w-4 text-amber-400" />;
   if (kind === "photo") return <ImageIcon className="h-4 w-4 text-sky-400" />;
+  if (kind === "video") return <Film className="h-4 w-4 text-violet-400" />;
+  if (kind === "audio") return <Music className="h-4 w-4 text-rose-400" />;
   return <Code2 className="h-4 w-4 text-emerald-400" />;
 }
 
@@ -103,7 +107,9 @@ export function App() {
   const [title, setTitle] = useState("");
   const [creatorName, setCreatorName] = useState("Independent Creator");
   const [summary, setSummary] = useState("");
-  const [kind, setKind] = useState<"photo" | "recipe" | "essay" | "dataset">("photo");
+  const [kind, setKind] = useState<"photo" | "video" | "audio" | "recipe" | "essay" | "dataset">(
+    "photo",
+  );
   const [accessMode, setAccessMode] = useState<"unlock_once" | "pay_per_call">("unlock_once");
   const [pricingType, setPricingType] = useState<"fixed" | "dutch" | "pwyw">("fixed");
   const [priceUsdc, setPriceUsdc] = useState("0.25");
@@ -428,7 +434,7 @@ export function App() {
     } else if (pricingType === "pwyw") {
       form.append("suggestedPriceUsdc", suggestedPriceUsdc);
     }
-    if (kind === "photo" && uploadFile) {
+    if ((kind === "photo" || kind === "video" || kind === "audio") && uploadFile) {
       form.append("file", uploadFile);
     } else {
       form.append("contentText", contentText);
@@ -509,7 +515,14 @@ export function App() {
       const binary = atob(base64);
       const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
       blob = new Blob([bytes], { type: unlocked.item.mimeType });
-      ext = unlocked.item.mimeType === "image/png" ? "png" : "jpg";
+      ext =
+        unlocked.item.mimeType === "video/mp4"
+          ? "mp4"
+          : unlocked.item.mimeType === "audio/wav"
+            ? "wav"
+            : unlocked.item.mimeType === "image/png"
+              ? "png"
+              : "jpg";
     } else {
       blob = new Blob([unlocked.content], { type: unlocked.item.mimeType });
       ext = item.kind === "photo" ? "svg" : item.kind === "dataset" ? "json" : "md";
@@ -941,11 +954,21 @@ export function App() {
                     id="studio-kind"
                     value={kind}
                     onChange={(e) =>
-                      setKind(e.target.value as "photo" | "recipe" | "essay" | "dataset")
+                      setKind(
+                        e.target.value as
+                          | "photo"
+                          | "video"
+                          | "audio"
+                          | "recipe"
+                          | "essay"
+                          | "dataset",
+                      )
                     }
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
                   >
-                    <option value="photo">Photo (PNG/JPEG)</option>
+                    <option value="photo">Photo (PNG/JPEG • DCT)</option>
+                    <option value="video">Video (MP4/MOV • 64-bit A/B)</option>
+                    <option value="audio">Audio (WAV/MP3 • FFT)</option>
                     <option value="recipe">Recipe (Markdown)</option>
                     <option value="essay">Essay / Story</option>
                     <option value="dataset">JSON Dataset</option>
@@ -1050,16 +1073,26 @@ export function App() {
                 )}
               </div>
 
-              {kind === "photo" ? (
+              {kind === "photo" || kind === "video" || kind === "audio" ? (
                 <div className="space-y-1 md:col-span-2">
                   <label htmlFor="studio-file" className="text-xs font-medium text-slate-300">
-                    Master Image File (PNG / JPEG)
+                    {kind === "video"
+                      ? "Master Video File (MP4 / MOV / WebM — pre-segmented into 64 A/B pairs)"
+                      : kind === "audio"
+                        ? "Master Audio File (WAV / MP3 / M4A — 64-bit FFT watermark)"
+                        : "Master Image File (PNG / JPEG)"}
                   </label>
                   <input
                     id="studio-file"
                     type="file"
                     required
-                    accept="image/png,image/jpeg"
+                    accept={
+                      kind === "video"
+                        ? "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                        : kind === "audio"
+                          ? "audio/wav,audio/mpeg,audio/mp4,.wav,.mp3,.m4a"
+                          : "image/png,image/jpeg"
+                    }
                     onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"
                   />
@@ -1192,6 +1225,19 @@ export function App() {
                           alt={item.title}
                           className="w-full rounded-lg border border-emerald-500/20"
                         />
+                      ) : item.kind === "video" ? (
+                        <video
+                          src={unlocked.content}
+                          controls
+                          playsInline
+                          className="w-full rounded-lg border border-emerald-500/20 bg-black"
+                        >
+                          <track kind="captions" />
+                        </video>
+                      ) : item.kind === "audio" ? (
+                        <audio src={unlocked.content} controls className="w-full">
+                          <track kind="captions" />
+                        </audio>
                       ) : (
                         <pre className="max-h-44 overflow-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 whitespace-pre-wrap">
                           {unlocked.content}
@@ -1399,12 +1445,12 @@ export function App() {
             )}
             <span className="text-xs font-medium text-slate-200">
               {verifyMutation.isPending
-                ? "Scanning 8×8 YCbCr DCT frequency blocks…"
-                : "Drop an image here or click to select (PNG / JPEG)"}
+                ? "Running forensic watermark extraction (DCT / FFT / 64-bit A/B)…"
+                : "Drop a Photo (PNG/JPEG), Video (MP4/MOV), or Audio (WAV/MP3) to trace the buyer"}
             </span>
             <input
               type="file"
-              accept="image/png,image/jpeg,image/webp"
+              accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/wav,audio/mpeg,audio/mp4,.mp4,.mov,.webm,.wav,.mp3,.m4a"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -1424,14 +1470,21 @@ export function App() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold">
                   {verifyResult.detected
-                    ? `AUTOGRAPH DETECTED • ID: ${verifyResult.autographId}`
+                    ? `AUTOGRAPH DETECTED (${(verifyResult.mediaType ?? "image").toUpperCase()}) • ID: ${verifyResult.autographId}`
                     : "No valid ink402 perceptual autograph detected"}
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  Confidence: {(verifyResult.confidence * 100).toFixed(1)}% • CRC-16:{" "}
-                  {verifyResult.crcValid ? "VALID" : "FAIL"} • {verifyResult.blocksSampled} blocks
+                  Confidence: {(verifyResult.confidence * 100).toFixed(1)}% •{" "}
+                  {verifyResult.mediaType === "video"
+                    ? `${verifyResult.blocksSampled} A/B segments`
+                    : `CRC-16: ${verifyResult.crcValid ? "VALID" : "FAIL"} • ${verifyResult.blocksSampled} blocks`}
                 </span>
               </div>
+              {verifyResult.variantSequence && (
+                <div className="mt-2 truncate text-[10px] text-violet-300">
+                  64-bit A/B Sequence: {verifyResult.variantSequence}
+                </div>
+              )}
 
               {verifyResult.matchedPurchase && (
                 <div className="mt-3 space-y-1 border-t border-emerald-500/20 pt-3 text-[11px]">

@@ -13,7 +13,11 @@ import {
   usdcToAtomicUnits,
 } from "@ink402/shared";
 import { verifyEd25519AuthEntrySignature } from "@ink402/signers";
-import { stampImageWithSidecar } from "./autograph-client.js";
+import {
+  stampAudioWithSidecar,
+  stampImageWithSidecar,
+  stitchVideoAbWithSidecar,
+} from "./autograph-client.js";
 import type { SeededCatalogItem } from "./catalog.js";
 
 const ENTITLEMENT_SECRET = process.env.ENTITLEMENT_SECRET ?? "ink402-dev-entitlement-secret";
@@ -198,9 +202,58 @@ export async function stampContentWithAutographAsync(
   autographId: string;
   autographedSha256: string;
   psnrDb?: number;
+  stitchMs?: number;
+  variantSequence?: string;
 }> {
   const autographId = fixedAutographId ?? randomBytes(8).toString("hex");
 
+  // 1. 64-bit A/B Pre-Segmented Video: instant `-c copy` re-stitching + disk cache!
+  if (item.kind === "video" && item.autographTier === "perceptual") {
+    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.mp4`);
+    if (fixedAutographId && existsSync(cachePath)) {
+      const cachedBytes = readFileSync(cachePath);
+      return {
+        stampedContent: `data:video/mp4;base64,${cachedBytes.toString("base64")}`,
+        autographId,
+        autographedSha256: createHash("sha256").update(cachedBytes).digest("hex"),
+      };
+    }
+
+    const res = await stitchVideoAbWithSidecar(item.slug, autographId);
+    mkdirSync(AUTOGRAPH_CACHE_DIR, { recursive: true });
+    writeFileSync(cachePath, Buffer.from(res.videoBase64, "base64"));
+    return {
+      stampedContent: `data:${res.mimeType};base64,${res.videoBase64}`,
+      autographId: res.autographId,
+      autographedSha256: res.autographedSha256,
+      stitchMs: res.stitchMs,
+      variantSequence: res.variantSequence,
+    };
+  }
+
+  // 2. 64-bit FFT Perceptual Audio Watermarking + disk cache!
+  if (item.kind === "audio" && item.binaryMaster && item.autographTier === "perceptual") {
+    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.wav`);
+    if (fixedAutographId && existsSync(cachePath)) {
+      const cachedBytes = readFileSync(cachePath);
+      return {
+        stampedContent: `data:audio/wav;base64,${cachedBytes.toString("base64")}`,
+        autographId,
+        autographedSha256: createHash("sha256").update(cachedBytes).digest("hex"),
+      };
+    }
+
+    const res = await stampAudioWithSidecar(item.binaryMaster, "master.wav", autographId);
+    mkdirSync(AUTOGRAPH_CACHE_DIR, { recursive: true });
+    writeFileSync(cachePath, Buffer.from(res.audioBase64, "base64"));
+    return {
+      stampedContent: `data:${res.mimeType};base64,${res.audioBase64}`,
+      autographId: res.autographId,
+      autographedSha256: res.autographedSha256,
+    };
+  }
+
+  // 3. 64-bit DCT Perceptual Image Watermarking + disk cache!
   if (item.binaryMaster && item.autographTier === "perceptual") {
     const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.png`);
     if (fixedAutographId && existsSync(cachePath)) {
