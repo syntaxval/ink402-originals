@@ -101,6 +101,29 @@ export function createApp(options: CreateAppOptions = {}) {
     }),
   );
 
+  app.get("/api/splitter", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ active: false, mode });
+    }
+    try {
+      const splitter = await relayer.getSplitterInfo(seededSlugs);
+      if (!splitter) {
+        return c.json({ active: false, mode });
+      }
+      return c.json({ active: true, mode, splitter });
+    } catch (err) {
+      return c.json(
+        {
+          active: false,
+          mode,
+          error: err instanceof Error ? err.message : "Failed to read splitter state",
+        },
+        503,
+      );
+    }
+  });
+
   app.post("/api/demo/account", async (c) => {
     await ensureSeeded();
     const fresh = c.req.query("fresh") === "true";
@@ -420,9 +443,18 @@ export function createApp(options: CreateAppOptions = {}) {
             creatorSlugs: seededSlugs,
           });
           accept.payTo = built.payTo;
-          accept.asset = `${built.assetCode}:${built.assetIssuer}`;
+          accept.asset = built.splitterContractId
+            ? built.assetContractId
+            : `${built.assetCode}:${built.assetIssuer}`;
           accept.extra.unsignedTransactionXdr = built.innerTxXdr;
           accept.extra.networkPassphrase = built.networkPassphrase;
+          if (built.splitterContractId) {
+            accept.extra.splitterContractId = built.splitterContractId;
+            accept.extra.treasuryAddress = built.treasuryAddress;
+            accept.extra.feeBps = built.feeBps;
+            accept.extra.creatorAmountUsdc = built.creatorAmountUsdc;
+            accept.extra.feeAmountUsdc = built.feeAmountUsdc;
+          }
         }
       } else if (accept) {
         accept.extra.mode = "testnet_simulated";
@@ -509,6 +541,7 @@ export function createApp(options: CreateAppOptions = {}) {
         settledAtIso,
         settlementMs: settled.settlementMs,
         mode: "testnet_live",
+        split: settled.split,
         autograph: {
           autographId,
           originalSha256: item.originalSha256,

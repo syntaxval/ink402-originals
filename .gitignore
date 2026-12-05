@@ -22,6 +22,9 @@ storage/
 __pycache__/
 .pytest_cache/
 
+# Soroban / Rust contracts
+contracts/target/
+
 # OS & editor
 .DS_Store
 *.log

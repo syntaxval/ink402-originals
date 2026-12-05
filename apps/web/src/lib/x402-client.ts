@@ -7,6 +7,28 @@ import {
 } from "@ink402/shared";
 import type { SessionKeySigner } from "@ink402/signers";
 
+export interface SplitterStatus {
+  active: boolean;
+  mode: string;
+  splitter?: {
+    contractId: string;
+    explorerUrl: string;
+    usdcSacId: string;
+    adminAddress: string;
+    treasuryAddress: string;
+    feeBps: number;
+    maxFeeBps: number;
+    totalVolumeUsdc: string;
+    totalPayments: number;
+  };
+}
+
+export async function fetchSplitterStatus(): Promise<SplitterStatus> {
+  const res = await fetch("/api/splitter");
+  if (!res.ok) return { active: false, mode: "unknown" };
+  return (await res.json()) as SplitterStatus;
+}
+
 export interface HttpTraceEntry {
   id: string;
   timestamp: string;
@@ -259,13 +281,20 @@ export async function unlockItemWithX402(params: {
     Boolean(requirement.extra.unsignedTransactionXdr) &&
     Boolean(requirement.extra.networkPassphrase);
 
+  const splitNote =
+    requirement.extra.splitterContractId &&
+    requirement.extra.creatorAmountUsdc &&
+    requirement.extra.feeAmountUsdc
+      ? ` • Soroban Split: ${requirement.extra.creatorAmountUsdc} creator + ${requirement.extra.feeAmountUsdc} treasury (${((requirement.extra.feeBps ?? 0) / 100).toFixed(1)}%)`
+      : "";
+
   onTrace({
     id: crypto.randomUUID(),
     timestamp: now(),
     step: `GET /api/items/${slug}`,
     status: 402,
     summary: isLive
-      ? `Payment Required: ${requirement.amountUsdc} USDC • Signing 0-fee inner tx for gasless Stellar Testnet FeeBump…`
+      ? `Payment Required: ${requirement.amountUsdc} USDC${splitNote} • Signing gasless Soroban FeeBump…`
       : `Payment Required: ${requirement.amountUsdc} USDC (${requirement.network})`,
     headers: { [X402_HEADERS.paymentRequired]: `${rawChallenge.slice(0, 44)}...` },
     payload: challenge,
@@ -332,12 +361,15 @@ export async function unlockItemWithX402(params: {
 
   const result = (await secondRes.json()) as UnlockResult;
   const secs = result.receipt ? (result.receipt.settlementMs / 1000).toFixed(1) : "0.0";
+  const settledSplit = result.receipt?.split
+    ? ` (Soroban split: ${result.receipt.split.creatorAmountUsdc} creator + ${result.receipt.split.feeAmountUsdc} treasury)`
+    : " (FeeBump gasless)";
   onTrace({
     id: crypto.randomUUID(),
     timestamp: now(),
     step: `GET /api/items/${slug} (+ PAYMENT-SIGNATURE)`,
     status: 200,
-    summary: `Settled ${requirement.amountUsdc} USDC on-chain in ${secs}s (FeeBump gasless) • Autograph #${result.autograph?.autographId.slice(0, 10)}…`,
+    summary: `Settled ${requirement.amountUsdc} USDC on-chain in ${secs}s${settledSplit} • Autograph #${result.autograph?.autographId.slice(0, 10)}…`,
     explorerUrl: result.receipt?.explorerUrl,
     headers: {
       [X402_HEADERS.paymentSignature]: `${encodedSignature.slice(0, 44)}...`,

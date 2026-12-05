@@ -1,11 +1,21 @@
-import { usdcToAtomicUnits } from "@ink402/shared";
 import {
+  atomicUnitsToUsdc,
+  getStellarExplorerContractUrl,
+  STELLAR_NETWORKS,
+  usdcToAtomicUnits,
+} from "@ink402/shared";
+import {
+  Address,
   Asset,
+  Contract,
   Horizon,
   Keypair,
   Memo,
   Networks,
+  nativeToScVal,
   Operation,
+  rpc,
+  scValToNative,
   Transaction,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
@@ -13,9 +23,14 @@ import type { Ink402Store } from "./store.js";
 
 const HORIZON_TESTNET_URL =
   process.env.STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org";
+const SOROBAN_RPC_TESTNET_URL =
+  process.env.STELLAR_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org";
 const FRIENDBOT_URL = "https://friendbot.stellar.org";
 const STUDIO_CREATOR_ROLE = "creator:studio";
 const DEMO_BUYER_ROLE = "demo_buyer";
+const TREASURY_ROLE = "treasury";
+const SPLITTER_CONTRACT_ROLE = "contract:splitter";
+const BPS_DENOMINATOR = 10_000n;
 
 export interface LiveDemoAccount {
   address: string;
@@ -27,6 +42,16 @@ export interface LiveDemoAccount {
   reused: boolean;
 }
 
+export interface LiveSplitSummary {
+  splitterContractId: string;
+  splitterExplorerUrl: string;
+  treasuryAddress: string;
+  feeBps: number;
+  creatorAmountUsdc: string;
+  feeAmountUsdc: string;
+  tipUsdc: string;
+}
+
 export interface LiveSettlementResult {
   txHash: string;
   ledger: number;
@@ -34,13 +59,30 @@ export interface LiveSettlementResult {
   payer: string;
   payTo: string;
   amountUsdc: string;
+  split?: LiveSplitSummary;
+}
+
+export interface SplitterStatusInfo {
+  contractId: string;
+  explorerUrl: string;
+  usdcSacId: string;
+  adminAddress: string;
+  treasuryAddress: string;
+  feeBps: number;
+  maxFeeBps: number;
+  totalVolumeUsdc: string;
+  totalPayments: number;
 }
 
 interface InitializedRelayer {
   relayerKeypair: Keypair;
   testUsdc: Asset;
+  usdcSacId: string;
   creatorAddresses: Record<string, string>;
   studioCreatorAddress: string;
+  treasuryAddress: string | null;
+  splitterContractId: string | null;
+  splitterFeeBps: number;
 }
 
 /**
@@ -51,12 +93,18 @@ interface InitializedRelayer {
  */
 export class StellarTestnetRelayer {
   private readonly horizon: Horizon.Server;
+  private readonly sorobanRpc: rpc.Server;
   private readonly store: Ink402Store;
   private initPromise: Promise<InitializedRelayer> | null = null;
 
-  constructor(store: Ink402Store, horizonUrl: string = HORIZON_TESTNET_URL) {
+  constructor(
+    store: Ink402Store,
+    horizonUrl: string = HORIZON_TESTNET_URL,
+    sorobanRpcUrl: string = SOROBAN_RPC_TESTNET_URL,
+  ) {
     this.store = store;
     this.horizon = new Horizon.Server(horizonUrl);
+    this.sorobanRpc = new rpc.Server(sorobanRpcUrl);
   }
 
   private async accountExistsOnChain(publicKey: string): Promise<boolean> {
@@ -166,7 +214,89 @@ export class StellarTestnetRelayer {
     }
 
     const studioCreatorAddress = creatorAddresses[STUDIO_CREATOR_ROLE] ?? relayerPub;
-    return { relayerKeypair, testUsdc, creatorAddresses: bySlug, studioCreatorAddress };
+    const usdcSacId = testUsdc.contractId(Networks.TESTNET);
+
+    // 3. Load persisted Soroban Ink402Splitter contract & treasury (if deployed)
+    const savedTreasury = await this.store.getSystemAccount(TREASURY_ROLE);
+    const savedSplitter = await this.store.getSystemAccount(SPLITTER_CONTRACT_ROLE);
+    const splitterContractId =
+      process.env.INK402_SPLITTER_CONTRACT_ID ?? savedSplitter?.publicKey ?? null;
+    const splitterFeeBps = savedSplitter ? Number(savedSplitter.secretKey) || 200 : 200;
+
+    if (splitterContractId) {
+      console.log(
+        `[ink402-testnet] Soroban Ink402Splitter active: ${splitterContractId} (${(splitterFeeBps / 100).toFixed(2)}% fee)`,
+      );
+    }
+
+    return {
+      relayerKeypair,
+      testUsdc,
+      usdcSacId,
+      creatorAddresses: bySlug,
+      studioCreatorAddress,
+      treasuryAddress: savedTreasury?.publicKey ?? null,
+      splitterContractId,
+      splitterFeeBps,
+    };
+  }
+
+  private computeLocalSplit(
+    amountAtomic: bigint,
+    tipAtomic: bigint,
+    feeBps: number,
+  ): { creatorAtomic: bigint; feeAtomic: bigint; totalAtomic: bigint } {
+    const feeAtomic = (amountAtomic * BigInt(feeBps)) / BPS_DENOMINATOR;
+    const creatorAtomic = amountAtomic - feeAtomic + tipAtomic;
+    return {
+      creatorAtomic,
+      feeAtomic,
+      totalAtomic: amountAtomic + tipAtomic,
+    };
+  }
+
+  /**
+   * Read live on-chain Ink402Splitter configuration & cumulative volume stats via Soroban RPC.
+   */
+  async getSplitterInfo(creatorSlugs: string[]): Promise<SplitterStatusInfo | null> {
+    const init = await this.ensureInitialized(creatorSlugs);
+    if (!init.splitterContractId) return null;
+
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const contract = new Contract(init.splitterContractId);
+    const simTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(contract.call("get_config"))
+      .setTimeout(30)
+      .build();
+
+    const sim = await this.sorobanRpc.simulateTransaction(simTx);
+    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
+      throw new Error("Failed to read Ink402Splitter config from Soroban RPC");
+    }
+
+    const cfg = scValToNative(sim.result.retval) as {
+      admin: string;
+      treasury: string;
+      fee_bps: number;
+      max_fee_bps: number;
+      total_volume: bigint;
+      total_payments: bigint;
+    };
+
+    return {
+      contractId: init.splitterContractId,
+      explorerUrl: getStellarExplorerContractUrl(STELLAR_NETWORKS.testnet, init.splitterContractId),
+      usdcSacId: init.usdcSacId,
+      adminAddress: cfg.admin,
+      treasuryAddress: cfg.treasury,
+      feeBps: Number(cfg.fee_bps),
+      maxFeeBps: Number(cfg.max_fee_bps),
+      totalVolumeUsdc: atomicUnitsToUsdc(BigInt(cfg.total_volume)),
+      totalPayments: Number(cfg.total_payments),
+    };
   }
 
   /**
@@ -269,6 +399,7 @@ export class StellarTestnetRelayer {
     buyerAddress: string;
     creatorSlug: string;
     amountUsdc: string;
+    tipUsdc?: string;
     creatorSlugs: string[];
   }): Promise<{
     innerTxXdr: string;
@@ -276,12 +407,66 @@ export class StellarTestnetRelayer {
     payTo: string;
     assetCode: string;
     assetIssuer: string;
+    assetContractId: string;
+    splitterContractId?: string;
+    treasuryAddress?: string;
+    feeBps?: number;
+    creatorAmountUsdc?: string;
+    feeAmountUsdc?: string;
   }> {
-    const { relayerKeypair, testUsdc } = await this.ensureInitialized(params.creatorSlugs);
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    const { relayerKeypair, testUsdc, usdcSacId, splitterContractId, treasuryAddress } = init;
     const payTo = await this.resolvePayTo(params.creatorSlug, params.creatorSlugs);
     const buyerAccount = await this.horizon.loadAccount(params.buyerAddress);
-    const memoText = `ink402:${params.creatorSlug}`.slice(0, 28);
 
+    // Prefer Soroban Ink402Splitter for atomic non-custodial creator + treasury split
+    if (splitterContractId && treasuryAddress) {
+      const amountAtomic = BigInt(usdcToAtomicUnits(params.amountUsdc));
+      const tipAtomic = BigInt(usdcToAtomicUnits(params.tipUsdc ?? "0"));
+      const { creatorAtomic, feeAtomic } = this.computeLocalSplit(
+        amountAtomic,
+        tipAtomic,
+        init.splitterFeeBps,
+      );
+
+      const contract = new Contract(splitterContractId);
+      const rawTx = new TransactionBuilder(buyerAccount, {
+        fee: "100",
+        networkPassphrase: Networks.TESTNET,
+      })
+        .addOperation(
+          contract.call(
+            "pay",
+            new Address(params.buyerAddress).toScVal(),
+            new Address(payTo).toScVal(),
+            new Address(usdcSacId).toScVal(),
+            nativeToScVal(amountAtomic, { type: "i128" }),
+            nativeToScVal(tipAtomic, { type: "i128" }),
+            nativeToScVal(params.creatorSlug, { type: "string" }),
+          ),
+        )
+        .setTimeout(90)
+        .build();
+
+      const preparedTx = await this.sorobanRpc.prepareTransaction(rawTx);
+
+      return {
+        innerTxXdr: preparedTx.toXDR(),
+        networkPassphrase: Networks.TESTNET,
+        payTo,
+        assetCode: testUsdc.getCode(),
+        assetIssuer: relayerKeypair.publicKey(),
+        assetContractId: usdcSacId,
+        splitterContractId,
+        treasuryAddress,
+        feeBps: init.splitterFeeBps,
+        creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
+        feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
+      };
+    }
+
+    // Fallback: classic Stellar payment if no Soroban splitter is deployed
+    const memoText = `ink402:${params.creatorSlug}`.slice(0, 28);
     const innerTx = new TransactionBuilder(buyerAccount, {
       fee: "0",
       networkPassphrase: Networks.TESTNET,
@@ -303,7 +488,34 @@ export class StellarTestnetRelayer {
       payTo,
       assetCode: testUsdc.getCode(),
       assetIssuer: relayerKeypair.publicKey(),
+      assetContractId: usdcSacId,
     };
+  }
+
+  private async submitFeeBumpViaSorobanRpc(
+    feeBumpTx: ReturnType<typeof TransactionBuilder.buildFeeBumpTransaction>,
+  ): Promise<{ txHash: string; ledger: number }> {
+    const sendRes = await this.sorobanRpc.sendTransaction(feeBumpTx);
+    if (sendRes.status === "ERROR") {
+      throw new Error(
+        `Soroban RPC rejected transaction: ${sendRes.errorResult?.toXDR("base64") ?? sendRes.status}`,
+      );
+    }
+
+    const txHash = sendRes.hash;
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const txStatus = await this.sorobanRpc.getTransaction(txHash);
+      if (txStatus.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        return { txHash, ledger: txStatus.ledger };
+      }
+      if (txStatus.status === rpc.Api.GetTransactionStatus.FAILED) {
+        throw new Error(`Soroban transaction failed on-chain (hash=${txHash})`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+
+    throw new Error(`Timed out waiting for Soroban transaction finality (hash=${txHash})`);
   }
 
   async settleGaslessPaymentXdr(params: {
@@ -313,7 +525,8 @@ export class StellarTestnetRelayer {
     creatorSlugs: string[];
   }): Promise<LiveSettlementResult> {
     const startedAt = Date.now();
-    const { relayerKeypair, testUsdc } = await this.ensureInitialized(params.creatorSlugs);
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    const { relayerKeypair, testUsdc, usdcSacId, splitterContractId, treasuryAddress } = init;
     const expectedPayTo = await this.resolvePayTo(params.creatorSlug, params.creatorSlugs);
 
     const parsed = TransactionBuilder.fromXDR(params.signedInnerTxXdr, Networks.TESTNET);
@@ -325,9 +538,114 @@ export class StellarTestnetRelayer {
       throw new Error("Payment transaction must contain exactly 1 operation");
     }
 
+    const buyerKeypair = Keypair.fromPublicKey(parsed.source);
+    const txHashBytes = parsed.hash();
+    const hasValidBuyerSig = parsed.signatures.some((sig) =>
+      buyerKeypair.verify(txHashBytes, sig.signature),
+    );
+    if (!hasValidBuyerSig) {
+      throw new Error("Invalid or missing buyer Ed25519 signature on inner transaction");
+    }
+
     const op = parsed.operations[0];
+
+    // Path A: Soroban Ink402Splitter atomic split invocation
+    if (op?.type === "invokeHostFunction") {
+      if (!splitterContractId || !treasuryAddress) {
+        throw new Error("Soroban Ink402Splitter is not configured on this server");
+      }
+      if (op.func.type !== "hostFunctionTypeInvokeContract") {
+        throw new Error("Expected Soroban invokeContract host function");
+      }
+
+      const invokeArgs = op.func.invokeContract;
+      const targetContract = Address.fromScAddress(invokeArgs.contractAddress).toString();
+      if (targetContract !== splitterContractId) {
+        throw new Error("Contract invocation does not target Ink402Splitter");
+      }
+
+      const fnName = invokeArgs.functionName.toString();
+      if (fnName !== "pay") {
+        throw new Error(`Unexpected splitter function "${fnName}" (expected "pay")`);
+      }
+
+      const [buyerSc, creatorSc, tokenSc, amountSc, tipSc] = invokeArgs.args;
+      if (
+        invokeArgs.args.length !== 6 ||
+        !buyerSc ||
+        !creatorSc ||
+        !tokenSc ||
+        !amountSc ||
+        !tipSc
+      ) {
+        throw new Error("Expected 6 arguments for Ink402Splitter.pay");
+      }
+
+      const buyerArg = String(scValToNative(buyerSc));
+      const creatorArg = String(scValToNative(creatorSc));
+      const tokenArg = String(scValToNative(tokenSc));
+      const amountAtomic = BigInt(scValToNative(amountSc));
+      const tipAtomic = BigInt(scValToNative(tipSc));
+
+      if (buyerArg !== parsed.source) {
+        throw new Error("Splitter buyer argument does not match transaction source");
+      }
+      if (creatorArg !== expectedPayTo) {
+        throw new Error("Splitter creator argument does not match item payTo address");
+      }
+      if (tokenArg !== usdcSacId) {
+        throw new Error("Splitter token argument does not match Testnet USDC SAC");
+      }
+
+      const expectedAtomic = BigInt(usdcToAtomicUnits(params.expectedAmountUsdc));
+      if (amountAtomic !== expectedAtomic) {
+        throw new Error("Splitter amount does not match required 402 price");
+      }
+      if (tipAtomic < 0n) {
+        throw new Error("Tip amount cannot be negative");
+      }
+
+      const outerFee = (BigInt(parsed.fee) + 200_000n).toString();
+      const feeBumpTx = TransactionBuilder.buildFeeBumpTransaction(
+        relayerKeypair,
+        outerFee,
+        parsed,
+        Networks.TESTNET,
+      );
+      feeBumpTx.sign(relayerKeypair);
+
+      const submitted = await this.submitFeeBumpViaSorobanRpc(feeBumpTx);
+      const { creatorAtomic, feeAtomic } = this.computeLocalSplit(
+        amountAtomic,
+        tipAtomic,
+        init.splitterFeeBps,
+      );
+
+      return {
+        txHash: submitted.txHash,
+        ledger: submitted.ledger,
+        settlementMs: Date.now() - startedAt,
+        payer: parsed.source,
+        payTo: expectedPayTo,
+        amountUsdc: params.expectedAmountUsdc,
+        split: {
+          splitterContractId,
+          splitterExplorerUrl: getStellarExplorerContractUrl(
+            STELLAR_NETWORKS.testnet,
+            splitterContractId,
+          ),
+          treasuryAddress,
+          feeBps: init.splitterFeeBps,
+          creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
+          feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
+          tipUsdc: atomicUnitsToUsdc(tipAtomic),
+        },
+      };
+    }
+
+    // Path B: Legacy classic Stellar payment fallback
     if (op?.type !== "payment") {
-      throw new Error("Transaction operation must be a payment");
+      throw new Error("Transaction operation must be a Soroban splitter call or payment");
     }
 
     if (op.destination !== expectedPayTo) {
@@ -345,15 +663,6 @@ export class StellarTestnetRelayer {
       BigInt(usdcToAtomicUnits(op.amount)) !== BigInt(usdcToAtomicUnits(params.expectedAmountUsdc))
     ) {
       throw new Error("Payment amount does not match required 402 price");
-    }
-
-    const buyerKeypair = Keypair.fromPublicKey(parsed.source);
-    const txHashBytes = parsed.hash();
-    const hasValidBuyerSig = parsed.signatures.some((sig) =>
-      buyerKeypair.verify(txHashBytes, sig.signature),
-    );
-    if (!hasValidBuyerSig) {
-      throw new Error("Invalid or missing buyer Ed25519 signature on inner transaction");
     }
 
     const feeBumpTx = TransactionBuilder.buildFeeBumpTransaction(

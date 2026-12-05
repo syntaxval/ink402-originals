@@ -24,3 +24,11 @@ export function getStellarExplorerTxUrl(network: StellarNetworkId, txHash: strin
   const segment = network === "stellar:pubnet" ? "public" : "testnet";
   return `https://stellar.expert/explorer/${segment}/tx/${txHash}`;
 }
+
+export function getStellarExplorerContractUrl(
+  network: StellarNetworkId,
+  contractId: string,
+): string {
+  const segment = network === "stellar:pubnet" ? "public" : "testnet";
+  return `https://stellar.expert/explorer/${segment}/contract/${contractId}`;
+}

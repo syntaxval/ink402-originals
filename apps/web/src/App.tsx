@@ -26,6 +26,7 @@ import {
   type AutographVerifyResult,
   fetchCatalog,
   fetchDemoBalance,
+  fetchSplitterStatus,
   type HttpTraceEntry,
   provisionDemoAccount,
   publishCreatorItem,
@@ -102,6 +103,12 @@ export function App() {
   const catalogQuery = useQuery({
     queryKey: ["catalog", demoAccount?.address],
     queryFn: () => fetchCatalog(demoAccount?.address),
+  });
+
+  const splitterQuery = useQuery({
+    queryKey: ["splitter-status"],
+    queryFn: fetchSplitterStatus,
+    staleTime: 30_000,
   });
 
   // Auto-load owned items from localStorage entitlement tokens on refresh (zero clicks!)
@@ -284,6 +291,23 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-3">
+            {splitterQuery.data?.active && splitterQuery.data.splitter && (
+              <a
+                href={splitterQuery.data.splitter.explorerUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={`Soroban Ink402Splitter ${splitterQuery.data.splitter.contractId} — ${splitterQuery.data.splitter.totalPayments} payments (${splitterQuery.data.splitter.totalVolumeUsdc} USDC)`}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 transition hover:border-violet-400/60"
+              >
+                <span className="h-2 w-2 rounded-full bg-violet-400" />
+                <span>
+                  Soroban Splitter ({(splitterQuery.data.splitter.feeBps / 100).toFixed(1)}% ·{" "}
+                  {(splitterQuery.data.splitter.maxFeeBps / 100).toFixed(0)}% cap)
+                </span>
+                <ExternalLink className="h-3 w-3 text-violet-300" />
+              </a>
+            )}
+
             <button
               type="button"
               onClick={() => setShowStudio((v) => !v)}
@@ -684,6 +708,24 @@ export function App() {
                           <div className="truncate">
                             Copy SHA-256: {unlocked.autograph.autographedSha256}
                           </div>
+                          {unlocked.receipt?.split && (
+                            <div className="flex items-center justify-between gap-2 pt-1 text-violet-300 border-t border-slate-800/80">
+                              <span className="truncate">
+                                Split: {unlocked.receipt.split.creatorAmountUsdc} creator +{" "}
+                                {unlocked.receipt.split.feeAmountUsdc} treasury (
+                                {(unlocked.receipt.split.feeBps / 100).toFixed(1)}%)
+                              </span>
+                              <a
+                                href={unlocked.receipt.split.splitterExplorerUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex shrink-0 items-center gap-1 text-violet-300 underline hover:text-violet-200"
+                              >
+                                Splitter
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

@@ -54,6 +54,11 @@ export const PaymentRequirementSchema = z.object({
     mode: z.enum(["testnet_live", "testnet_simulated"]).optional(),
     unsignedTransactionXdr: z.string().optional(),
     networkPassphrase: z.string().optional(),
+    splitterContractId: z.string().optional(),
+    treasuryAddress: z.string().optional(),
+    feeBps: z.number().int().nonnegative().optional(),
+    creatorAmountUsdc: z.string().optional(),
+    feeAmountUsdc: z.string().optional(),
   }),
 });
 export type PaymentRequirement = z.infer<typeof PaymentRequirementSchema>;
@@ -94,6 +99,17 @@ export const PaymentReceiptSchema = z.object({
   settledAtIso: z.string().datetime(),
   settlementMs: z.number().int().nonnegative(),
   mode: z.enum(["testnet_live", "testnet_simulated"]),
+  split: z
+    .object({
+      splitterContractId: z.string().min(1),
+      splitterExplorerUrl: z.string().url(),
+      treasuryAddress: z.string().min(1),
+      feeBps: z.number().int().nonnegative(),
+      creatorAmountUsdc: z.string(),
+      feeAmountUsdc: z.string(),
+      tipUsdc: z.string(),
+    })
+    .optional(),
   autograph: z.object({
     autographId: z.string().min(1),
     originalSha256: z.string().min(1),
