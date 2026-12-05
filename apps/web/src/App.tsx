@@ -1089,9 +1089,9 @@ export function App() {
                     accept={
                       kind === "video"
                         ? "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                        : kind === "audio"
-                          ? "audio/wav,audio/mpeg,audio/mp4,.wav,.mp3,.m4a"
-                          : "image/png,image/jpeg"
+                          : kind === "audio"
+                            ? "audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.wav,.mp3,.m4a"
+                            : "image/png,image/jpeg"
                     }
                     onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"
@@ -1450,7 +1450,7 @@ export function App() {
             </span>
             <input
               type="file"
-              accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/wav,audio/mpeg,audio/mp4,.mp4,.mov,.webm,.wav,.mp3,.m4a"
+              accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.mp4,.mov,.webm,.wav,.mp3,.m4a"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];

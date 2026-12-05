@@ -243,7 +243,7 @@ export async function stampContentWithAutographAsync(
       };
     }
 
-    const res = await stampAudioWithSidecar(item.binaryMaster, "master.wav", autographId);
+    const res = await stampAudioWithSidecar(item.binaryMaster, "master.bin", autographId);
     mkdirSync(AUTOGRAPH_CACHE_DIR, { recursive: true });
     writeFileSync(cachePath, Buffer.from(res.audioBase64, "base64"));
     return {
