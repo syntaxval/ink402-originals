@@ -1,4 +1,14 @@
 export {
+  buildSignTxApduChunks,
+  DEFAULT_STELLAR_BIP32_PATH,
+  encodeBip32Path,
+  frameApduToHidPackets,
+  isWebHidSupported,
+  type LedgerAppConfig,
+  type LedgerConnectionInfo,
+  LedgerWebHidSigner,
+} from "./ledger-signer.js";
+export {
   base64UrlToBytes,
   bytesToBase64Url,
   bytesToHex,

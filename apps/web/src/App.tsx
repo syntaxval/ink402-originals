@@ -1,9 +1,17 @@
 import type { CatalogItemPreview, DemoAccountResponse } from "@ink402/shared";
-import { checkPasskeySupport, PasskeySigner, SessionKeySigner } from "@ink402/signers";
+import {
+  checkPasskeySupport,
+  isWebHidSupported,
+  LedgerWebHidSigner,
+  PasskeySigner,
+  SessionKeySigner,
+} from "@ink402/signers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Bot,
   CheckCircle2,
   Code2,
+  Cpu,
   Download,
   ExternalLink,
   Fingerprint,
@@ -24,11 +32,18 @@ import {
 } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
+  type ActivatedAgentSession,
+  type AgentBudgetPolicy,
   type AutographVerifyResult,
+  activateLedgerTestnetUsdc,
+  approveAgentBudgetWithLedger,
+  fetchAgentBudget,
   fetchCatalog,
   fetchDemoBalance,
+  fetchLedgerStatus,
   fetchSplitterStatus,
   type HttpTraceEntry,
+  type LedgerAccountStatus,
   type PasskeyWalletState,
   provisionDemoAccount,
   provisionPasskeyWallet,
@@ -65,6 +80,16 @@ export function App() {
   const [demoAccount, setDemoAccount] = useState<DemoAccountResponse | null>(null);
   const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletState | null>(null);
   const [passkeySupported, setPasskeySupported] = useState(false);
+  const [ledgerSigner, setLedgerSigner] = useState<LedgerWebHidSigner | null>(null);
+  const [ledgerStatus, setLedgerStatus] = useState<LedgerAccountStatus | null>(null);
+  const [agentSession, setAgentSession] = useState<ActivatedAgentSession | null>(null);
+  const [agentPolicy, setAgentPolicy] = useState<AgentBudgetPolicy | null>(null);
+  const [activeWalletMode, setActiveWalletMode] = useState<"demo" | "passkey" | "ledger" | "agent">(
+    "demo",
+  );
+  const [showLedgerConsole, setShowLedgerConsole] = useState(false);
+  const [budgetTotalCap, setBudgetTotalCap] = useState("5.00");
+  const [budgetPerTxCap, setBudgetPerTxCap] = useState("0.60");
   const [balanceUsdc, setBalanceUsdc] = useState<string>("0.00");
   const [entitlements, setEntitlements] = useState<Record<string, string>>({});
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
@@ -89,17 +114,42 @@ export function App() {
   const [contentText, setContentText] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
-  const activeAddress = passkeyWallet?.contractId ?? demoAccount?.address ?? null;
+  const activeAddress =
+    activeWalletMode === "ledger" && ledgerSigner
+      ? ledgerSigner.address
+      : activeWalletMode === "agent" && agentSession
+        ? agentSession.agentAddress
+        : activeWalletMode === "passkey" && passkeyWallet
+          ? passkeyWallet.contractId
+          : (passkeyWallet?.contractId ?? demoAccount?.address ?? null);
 
-  const signer = useMemo<SessionKeySigner | PasskeySigner | null>(() => {
-    if (passkeyWallet) {
+  const signer = useMemo<SessionKeySigner | PasskeySigner | LedgerWebHidSigner | null>(() => {
+    if (activeWalletMode === "ledger" && ledgerSigner) {
+      return ledgerSigner;
+    }
+    if (activeWalletMode === "agent" && agentSession) {
+      return new SessionKeySigner(agentSession.agentSecretKey);
+    }
+    if (passkeyWallet && activeWalletMode === "passkey") {
       return new PasskeySigner(passkeyWallet.contractId, passkeyWallet.credentialId);
     }
     if (demoAccount) {
       return new SessionKeySigner(demoAccount.secretKey);
     }
+    if (passkeyWallet) {
+      return new PasskeySigner(passkeyWallet.contractId, passkeyWallet.credentialId);
+    }
     return null;
-  }, [passkeyWallet, demoAccount]);
+  }, [activeWalletMode, ledgerSigner, agentSession, passkeyWallet, demoAccount]);
+
+  const activeSignerMode =
+    activeWalletMode === "ledger" && ledgerSigner
+      ? ("ledger-clear" as const)
+      : activeWalletMode === "agent" && agentSession
+        ? ("agent-vault" as const)
+        : activeWalletMode === "passkey" && passkeyWallet
+          ? ("passkey" as const)
+          : ("demo" as const);
 
   // Auto-restore persisted wallet & entitlement tokens from localStorage on page reload
   useEffect(() => {
@@ -120,6 +170,7 @@ export function App() {
         const parsed = JSON.parse(savedPasskey) as PasskeyWalletState;
         if (parsed.contractId && parsed.credentialId) {
           setPasskeyWallet(parsed);
+          setActiveWalletMode("passkey");
           setBalanceUsdc(parsed.balanceUsdc);
           void fetchDemoBalance(parsed.contractId)
             .then((bal) => setBalanceUsdc(bal))
@@ -128,6 +179,22 @@ export function App() {
         }
       } catch {
         localStorage.removeItem("ink402_passkey_wallet");
+      }
+    }
+
+    const savedAgent = localStorage.getItem("ink402_agent_session");
+    if (savedAgent) {
+      try {
+        const parsed = JSON.parse(savedAgent) as ActivatedAgentSession;
+        if (parsed.agentAddress && parsed.agentSecretKey) {
+          setAgentSession(parsed);
+          setAgentPolicy(parsed.policy);
+          void fetchAgentBudget(parsed.agentAddress).then((pol) => {
+            if (pol) setAgentPolicy(pol);
+          });
+        }
+      } catch {
+        localStorage.removeItem("ink402_agent_session");
       }
     }
 
@@ -181,11 +248,100 @@ export function App() {
     }
   }, [catalogQuery.data, entitlements, unlockedMap]);
 
+  const connectLedgerMutation = useMutation({
+    mutationFn: async () => {
+      const connected = await LedgerWebHidSigner.connect();
+      const status = await fetchLedgerStatus(connected.address);
+      return { connected, status };
+    },
+    onSuccess: ({ connected, status }) => {
+      setErrorBanner(null);
+      setLedgerSigner(connected);
+      setLedgerStatus(status);
+      setActiveWalletMode("ledger");
+      setBalanceUsdc(status.balanceUsdc);
+      setShowLedgerConsole(true);
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: "WebHID Ledger Connect",
+          status: 200,
+          summary: `Connected ${connected.productName} (Stellar App v${connected.appConfig.version}) • ${connected.address.slice(0, 8)}… (${status.balanceUsdc} USDC)`,
+        },
+        ...prev,
+      ]);
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
+  const activateLedgerUsdcMutation = useMutation({
+    mutationFn: async () => {
+      if (!ledgerSigner) throw new Error("Connect your Ledger first.");
+      const res = await activateLedgerTestnetUsdc(ledgerSigner);
+      const status = await fetchLedgerStatus(ledgerSigner.address);
+      return { res, status };
+    },
+    onSuccess: ({ res, status }) => {
+      setErrorBanner(null);
+      setLedgerStatus(status);
+      setBalanceUsdc(status.balanceUsdc);
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: "POST /api/ledger/complete-trustline",
+          status: 201,
+          summary: "Ledger clear-signed USDC trustline & received 500.00 Testnet USDC!",
+          explorerUrl: `https://stellar.expert/explorer/testnet/tx/${res.fundTxHash}`,
+        },
+        ...prev,
+      ]);
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
+  const approveBudgetMutation = useMutation({
+    mutationFn: async () => {
+      if (!ledgerSigner) throw new Error("Connect your Ledger Nano S first.");
+      const activated = await approveAgentBudgetWithLedger({
+        ledger: ledgerSigner,
+        totalCapUsdc: budgetTotalCap,
+        perTxCapUsdc: budgetPerTxCap,
+        durationHours: 24,
+      });
+      const status = await fetchLedgerStatus(ledgerSigner.address);
+      return { activated, status };
+    },
+    onSuccess: ({ activated, status }) => {
+      setErrorBanner(null);
+      setLedgerStatus(status);
+      setAgentSession(activated);
+      setAgentPolicy(activated.policy);
+      setActiveWalletMode("agent");
+      setBalanceUsdc(activated.policy.remainingUsdc);
+      localStorage.setItem("ink402_agent_session", JSON.stringify(activated));
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: "POST /api/budget/activate",
+          status: 201,
+          summary: `Ledger approved ${activated.policy.totalCapUsdc} USDC Soroban BudgetVault (per-tx cap: ${activated.policy.perTxCapUsdc} USDC) for AI Agent ${activated.agentAddress.slice(0, 8)}…`,
+          explorerUrl: activated.createExplorerUrl,
+        },
+        ...prev,
+      ]);
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
   const startPasskeyMutation = useMutation({
     mutationFn: provisionPasskeyWallet,
     onSuccess: (wallet) => {
       setErrorBanner(null);
       setPasskeyWallet(wallet);
+      setActiveWalletMode("passkey");
       setDemoAccount(null);
       setBalanceUsdc(wallet.balanceUsdc);
       localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
@@ -211,6 +367,7 @@ export function App() {
       setPasskeyWallet(null);
       localStorage.removeItem("ink402_passkey_wallet");
       setDemoAccount(account);
+      setActiveWalletMode("demo");
       setBalanceUsdc(account.balanceUsdc);
       localStorage.setItem("ink402_demo_wallet", JSON.stringify(account));
       setTraces((prev) => [
@@ -290,12 +447,26 @@ export function App() {
         const result = await unlockItemWithX402({
           slug: item.slug,
           signer,
+          signerMode: activeSignerMode,
           existingEntitlementToken: entitlements[item.slug],
           knownOwned: item.unlocked,
           tipUsdc: selectedTip,
           onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
         });
-        const latestBalance = await fetchDemoBalance(activeAddress);
+        let latestBalance = balanceUsdc;
+        if (activeSignerMode === "agent-vault" && agentSession) {
+          const updatedPolicy = await fetchAgentBudget(agentSession.agentAddress);
+          if (updatedPolicy) {
+            setAgentPolicy(updatedPolicy);
+            latestBalance = updatedPolicy.remainingUsdc;
+          }
+        } else {
+          latestBalance = await fetchDemoBalance(activeAddress);
+          if (activeSignerMode === "ledger-clear" && ledgerSigner) {
+            const st = await fetchLedgerStatus(ledgerSigner.address);
+            setLedgerStatus(st);
+          }
+        }
         return { slug: item.slug, result, latestBalance };
       } finally {
         setUnlockingSlug(null);
@@ -386,6 +557,23 @@ export function App() {
                 <ExternalLink className="h-3 w-3 text-violet-300" />
               </a>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowLedgerConsole((v) => !v)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                ledgerSigner || activeWalletMode === "agent"
+                  ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
+                  : "border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-400/50 hover:text-sky-200"
+              }`}
+            >
+              <Cpu className="h-4 w-4 text-sky-400" />
+              {activeWalletMode === "agent" && agentPolicy
+                ? `Agent Vault (${agentPolicy.remainingUsdc} USDC)`
+                : ledgerSigner
+                  ? `Ledger (${ledgerStatus?.balanceUsdc ?? "0.00"} USDC)`
+                  : "Ledger & Vault"}
+            </button>
 
             <button
               type="button"
@@ -487,6 +675,180 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-8 px-6 py-8">
+        {showLedgerConsole && (
+          <section className="rounded-2xl border border-sky-500/30 bg-slate-900/90 p-6 shadow-xl space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-sky-200">
+                  <Cpu className="h-4 w-4 text-sky-400" />
+                  Ledger Hardware Governance &amp; Soroban Budget Vault
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Connect your Ledger Nano S / X over WebHID to clear-sign purchases or fund a
+                  bounded on-chain Soroban BudgetVault for autonomous AI agents.
+                </p>
+              </div>
+              {!ledgerSigner ? (
+                <button
+                  type="button"
+                  onClick={() => connectLedgerMutation.mutate()}
+                  disabled={connectLedgerMutation.isPending || !isWebHidSupported()}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300 disabled:opacity-50"
+                >
+                  <Cpu className="h-4 w-4" />
+                  {connectLedgerMutation.isPending
+                    ? "Connecting Ledger…"
+                    : isWebHidSupported()
+                      ? "Connect Ledger (WebHID)"
+                      : "Use Chrome/Edge for WebHID"}
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveWalletMode("ledger");
+                      if (ledgerStatus) setBalanceUsdc(ledgerStatus.balanceUsdc);
+                    }}
+                    className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      activeWalletMode === "ledger"
+                        ? "bg-sky-400 text-slate-950"
+                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    Pay Directly with Ledger
+                  </button>
+                  {agentSession && agentPolicy && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveWalletMode("agent");
+                        setBalanceUsdc(agentPolicy.remainingUsdc);
+                      }}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        activeWalletMode === "agent"
+                          ? "bg-violet-400 text-slate-950"
+                          : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      }`}
+                    >
+                      <Bot className="h-3.5 w-3.5" />
+                      Pay as AI Agent
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {ledgerSigner && ledgerStatus && (
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-sky-300">
+                      {ledgerSigner.productName} • Stellar App v{ledgerSigner.appConfig.version}
+                    </span>
+                    <span className="rounded bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-200">
+                      {ledgerStatus.balanceUsdc} USDC
+                    </span>
+                  </div>
+                  <div className="truncate font-mono text-[11px] text-slate-400">
+                    {ledgerSigner.address}
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Signing mode:{" "}
+                    <span className="text-slate-200">
+                      Clear-Signed 2-Op Atomic Split (Nano S v5.5 compatible, 0 XLM gas)
+                    </span>
+                  </p>
+                  {(!ledgerStatus.hasUsdcTrustline || Number(ledgerStatus.balanceUsdc) < 1) && (
+                    <button
+                      type="button"
+                      onClick={() => activateLedgerUsdcMutation.mutate()}
+                      disabled={activateLedgerUsdcMutation.isPending}
+                      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-60"
+                    >
+                      {activateLedgerUsdcMutation.isPending
+                        ? "Confirm Change Trust on Ledger Nano S…"
+                        : "Activate & Fund 500 Testnet USDC (Sign on Ledger)"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-violet-300">
+                      <Bot className="h-4 w-4" />
+                      Approve AI Agent Budget (Soroban BudgetVault)
+                    </span>
+                    {agentPolicy && (
+                      <a
+                        href={agentPolicy.vaultExplorerUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-violet-300 underline"
+                      >
+                        Vault
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label htmlFor="budget-total" className="text-[11px] text-slate-400">
+                        Total Cap (USDC)
+                      </label>
+                      <input
+                        id="budget-total"
+                        value={budgetTotalCap}
+                        onChange={(e) => setBudgetTotalCap(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="budget-pertx" className="text-[11px] text-slate-400">
+                        Per-Tx Cap (USDC)
+                      </label>
+                      <input
+                        id="budget-pertx"
+                        value={budgetPerTxCap}
+                        onChange={(e) => setBudgetPerTxCap(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => approveBudgetMutation.mutate()}
+                    disabled={approveBudgetMutation.isPending || !ledgerStatus.hasUsdcTrustline}
+                    className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-violet-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-violet-300 disabled:opacity-50"
+                  >
+                    {approveBudgetMutation.isPending
+                      ? "Confirm Budget on Ledger Nano S…"
+                      : `Approve ${budgetTotalCap} USDC Agent Budget on Ledger`}
+                  </button>
+
+                  {agentPolicy && (
+                    <div className="space-y-1 rounded-lg bg-slate-900/90 p-2.5 font-mono text-[11px] text-slate-300">
+                      <div className="flex justify-between">
+                        <span>
+                          Remaining: {agentPolicy.remainingUsdc} / {agentPolicy.totalCapUsdc} USDC
+                        </span>
+                        <span className="text-violet-300">
+                          Per-tx max: {agentPolicy.perTxCapUsdc}
+                        </span>
+                      </div>
+                      <div className="truncate text-[10px] text-slate-400">
+                        Agent Key: {agentPolicy.agent}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
         <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 to-slate-950 p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="max-w-2xl space-y-2">

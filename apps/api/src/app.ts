@@ -83,6 +83,7 @@ export function createApp(options: CreateAppOptions = {}) {
         X402_HEADERS.entitlementToken,
         X402_HEADERS.payerAddress,
         X402_HEADERS.tipUsdc,
+        X402_HEADERS.signerKind,
       ],
       exposeHeaders: [
         X402_HEADERS.paymentRequired,
@@ -166,6 +167,153 @@ export function createApp(options: CreateAppOptions = {}) {
         500,
       );
     }
+  });
+
+  app.get("/api/ledger/status/:address", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Ledger mode requires live Stellar Testnet" }, 400);
+    }
+    const status = await relayer.getLedgerStatus(c.req.param("address"), seededSlugs);
+    return c.json(status);
+  });
+
+  app.post("/api/ledger/prepare-trustline", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Ledger mode requires live Stellar Testnet" }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as { address?: unknown } | null;
+    const address = typeof body?.address === "string" ? body.address.trim() : "";
+    if (!address.startsWith("G")) {
+      return c.json({ error: "Valid Stellar G... Ledger address required" }, 400);
+    }
+    try {
+      const prepared = await relayer.prepareLedgerTrustline(address, seededSlugs);
+      return c.json(prepared);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to prepare trustline" },
+        500,
+      );
+    }
+  });
+
+  app.post("/api/ledger/complete-trustline", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Ledger mode requires live Stellar Testnet" }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      address?: unknown;
+      signedTxXdr?: unknown;
+    } | null;
+    const address = typeof body?.address === "string" ? body.address.trim() : "";
+    const signedTxXdr = typeof body?.signedTxXdr === "string" ? body.signedTxXdr.trim() : "";
+    if (!address.startsWith("G") || !signedTxXdr) {
+      return c.json({ error: "address and signedTxXdr are required" }, 400);
+    }
+    try {
+      const result = await relayer.completeLedgerTrustline({
+        address,
+        signedTxXdr,
+        creatorSlugs: seededSlugs,
+        initialUsdc: "500.00",
+      });
+      return c.json(result, 201);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to complete trustline" },
+        500,
+      );
+    }
+  });
+
+  app.post("/api/budget/prepare", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "BudgetVault requires live Stellar Testnet" }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      ledgerAddress?: unknown;
+      totalCapUsdc?: unknown;
+      perTxCapUsdc?: unknown;
+    } | null;
+    const ledgerAddress = typeof body?.ledgerAddress === "string" ? body.ledgerAddress.trim() : "";
+    const totalCapUsdc = typeof body?.totalCapUsdc === "string" ? body.totalCapUsdc.trim() : "";
+    const perTxCapUsdc = typeof body?.perTxCapUsdc === "string" ? body.perTxCapUsdc.trim() : "";
+    if (
+      !ledgerAddress.startsWith("G") ||
+      !/^\d+(\.\d{1,7})?$/.test(totalCapUsdc) ||
+      !/^\d+(\.\d{1,7})?$/.test(perTxCapUsdc)
+    ) {
+      return c.json({ error: "Valid ledgerAddress, totalCapUsdc, and perTxCapUsdc required" }, 400);
+    }
+    try {
+      const prepared = await relayer.prepareBudgetApprovalTx({
+        ledgerAddress,
+        totalCapUsdc,
+        perTxCapUsdc,
+        creatorSlugs: seededSlugs,
+      });
+      return c.json(prepared);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to prepare budget approval" },
+        500,
+      );
+    }
+  });
+
+  app.post("/api/budget/activate", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "BudgetVault requires live Stellar Testnet" }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      signedApprovalTxXdr?: unknown;
+      ledgerAddress?: unknown;
+      totalCapUsdc?: unknown;
+      perTxCapUsdc?: unknown;
+      durationHours?: unknown;
+    } | null;
+    const signedApprovalTxXdr =
+      typeof body?.signedApprovalTxXdr === "string" ? body.signedApprovalTxXdr.trim() : "";
+    const ledgerAddress = typeof body?.ledgerAddress === "string" ? body.ledgerAddress.trim() : "";
+    const totalCapUsdc = typeof body?.totalCapUsdc === "string" ? body.totalCapUsdc.trim() : "";
+    const perTxCapUsdc = typeof body?.perTxCapUsdc === "string" ? body.perTxCapUsdc.trim() : "";
+    const durationHours =
+      typeof body?.durationHours === "number" && body.durationHours > 0 ? body.durationHours : 24;
+
+    if (!signedApprovalTxXdr || !ledgerAddress.startsWith("G")) {
+      return c.json({ error: "signedApprovalTxXdr and ledgerAddress are required" }, 400);
+    }
+    try {
+      const activated = await relayer.activateBudgetVault({
+        signedApprovalTxXdr,
+        ledgerAddress,
+        totalCapUsdc,
+        perTxCapUsdc,
+        durationHours,
+        creatorSlugs: seededSlugs,
+      });
+      return c.json(activated, 201);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to activate BudgetVault" },
+        500,
+      );
+    }
+  });
+
+  app.get("/api/budget/:agentAddress", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ active: false });
+    }
+    const policy = await relayer.getBudgetPolicy(c.req.param("agentAddress"), seededSlugs);
+    if (!policy) return c.json({ active: false }, 404);
+    return c.json({ active: policy.active, policy });
   });
 
   app.post("/api/demo/account", async (c) => {
@@ -495,6 +643,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
       if (mode === "live" && relayer && accept) {
         const payerAddress = c.req.header(X402_HEADERS.payerAddress);
+        const signerKind = c.req.header(X402_HEADERS.signerKind);
         accept.extra.mode = "testnet_live";
         accept.extra.tipUsdc = tipUsdc;
         if (payerAddress?.startsWith("C")) {
@@ -517,12 +666,36 @@ export function createApp(options: CreateAppOptions = {}) {
           accept.extra.feeBps = built.feeBps;
           accept.extra.creatorAmountUsdc = built.creatorAmountUsdc;
           accept.extra.feeAmountUsdc = built.feeAmountUsdc;
+        } else if (payerAddress && signerKind === "agent-vault") {
+          const built = await relayer.buildAgentVaultSpendTx({
+            agentAddress: payerAddress,
+            creatorSlug: item.slug,
+            amountUsdc: accept.amountUsdc,
+            tipUsdc,
+            creatorSlugs: seededSlugs,
+          });
+          accept.payTo = built.payTo;
+          accept.asset = built.assetContractId;
+          accept.extra.authScheme = "feebump_tx";
+          accept.extra.networkPassphrase = built.networkPassphrase;
+          accept.extra.budgetVaultContractId = built.budgetVaultContractId;
+          accept.extra.splitterContractId = built.budgetVaultContractId;
+          accept.extra.treasuryAddress = built.treasuryAddress;
+          accept.extra.feeBps = built.feeBps;
+          accept.extra.creatorAmountUsdc = built.creatorAmountUsdc;
+          accept.extra.feeAmountUsdc = built.feeAmountUsdc;
+          if (built.escalationReason) {
+            accept.extra.escalationReason = built.escalationReason;
+          } else if (built.innerTxXdr) {
+            accept.extra.unsignedTransactionXdr = built.innerTxXdr;
+          }
         } else if (payerAddress) {
           const built = await relayer.buildGaslessPaymentTxXdr({
             buyerAddress: payerAddress,
             creatorSlug: item.slug,
             amountUsdc: accept.amountUsdc,
             tipUsdc,
+            clearSignOnly: signerKind === "ledger-clear",
             creatorSlugs: seededSlugs,
           });
           accept.payTo = built.payTo;

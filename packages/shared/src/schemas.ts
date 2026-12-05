@@ -70,6 +70,8 @@ export const PaymentRequirementSchema = z.object({
     authEntryHashHex: z.string().optional(),
     signatureExpirationLedger: z.number().int().positive().optional(),
     rpId: z.string().optional(),
+    budgetVaultContractId: z.string().optional(),
+    escalationReason: z.string().optional(),
   }),
 });
 export type PaymentRequirement = z.infer<typeof PaymentRequirementSchema>;
