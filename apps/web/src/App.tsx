@@ -2377,14 +2377,15 @@ export function App() {
                   typeof item.previewPayload.teaser === "string"
                     ? item.previewPayload.teaser
                     : null;
+                const isOwned = Boolean(item.unlocked || unlocked);
                 const effectiveTip = getEffectiveTipUsdc(item, tipBySlug);
                 const tipNumber = Number(effectiveTip);
                 const totalWithTip =
                   Number(livePriceUsdc) + (Number.isFinite(tipNumber) ? tipNumber : 0);
                 const showTipPicker =
-                  item.pricing.type === "pwyw" ||
-                  Boolean(tipOpenBySlug[item.slug]) ||
-                  tipNumber > 0;
+                  tipOpenBySlug[item.slug] !== undefined
+                    ? Boolean(tipOpenBySlug[item.slug])
+                    : item.pricing.type === "pwyw" || tipNumber > 0;
                 const showReceipt = devMode || Boolean(receiptOpenBySlug[item.slug]);
 
                 return (
@@ -2734,31 +2735,29 @@ export function App() {
                       ) : (
                         <div className="mt-5 space-y-3">
                           {/* Progressive Disclosure Tip Bar */}
-                          {(!item.unlocked || item.accessMode === "pay_per_call") &&
+                          {(!isOwned || item.accessMode === "pay_per_call") &&
                             (showTipPicker ? (
                               <div className="space-y-2 rounded-2xl border border-slate-800/90 bg-slate-950/70 p-3">
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="inline-flex items-center gap-1 font-medium text-rose-300">
                                     <Heart className="h-3 w-3" />
                                     {item.pricing.type === "pwyw"
-                                      ? "Pay what you want"
+                                      ? `Pay what you want · min ${formatUsd(item.currentPriceUsdc)}`
                                       : "Add a tip · 100% to creator"}
                                   </span>
-                                  {item.pricing.type !== "pwyw" && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setTipBySlug((prev) => ({ ...prev, [item.slug]: "0" }));
-                                        setTipOpenBySlug((prev) => ({
-                                          ...prev,
-                                          [item.slug]: false,
-                                        }));
-                                      }}
-                                      className="cursor-pointer text-[10px] text-slate-500 hover:text-slate-300"
-                                    >
-                                      Hide
-                                    </button>
-                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTipBySlug((prev) => ({ ...prev, [item.slug]: "0" }));
+                                      setTipOpenBySlug((prev) => ({
+                                        ...prev,
+                                        [item.slug]: false,
+                                      }));
+                                    }}
+                                    className="cursor-pointer text-[10px] text-slate-500 hover:text-slate-300"
+                                  >
+                                    Hide
+                                  </button>
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                   {["0", "0.50", "1.00", "5.00"].map((preset) => {
