@@ -2742,9 +2742,7 @@ export function App() {
               {filteredCatalog.map((item) => {
                 const unlocked = unlockedMap[item.slug];
                 const isAutoLoadingOwned =
-                  item.accessMode === "unlock_once" &&
-                  Boolean(entitlements[item.slug]) &&
-                  !unlocked;
+                  item.accessMode === "unlock_once" && Boolean(item.unlocked) && !unlocked;
                 const livePriceUsdc =
                   item.pricing.type === "dutch"
                     ? calculateCurrentPriceUsdc(item.pricing, new Date(nowMs))
