@@ -53,12 +53,51 @@ interface MinimalHidNavigator {
   hid?: {
     requestDevice(options: { filters: Array<{ vendorId: number }> }): Promise<MinimalHidDevice[]>;
     getDevices(): Promise<MinimalHidDevice[]>;
+    addEventListener?(
+      type: "connect" | "disconnect",
+      listener: (ev: { device?: MinimalHidDevice }) => void,
+    ): void;
+    removeEventListener?(
+      type: "connect" | "disconnect",
+      listener: (ev: { device?: MinimalHidDevice }) => void,
+    ): void;
   };
+}
+
+export type LedgerHardwareStatus = "unsupported" | "disconnected" | "app_closed" | "ready";
+
+export interface LedgerProbeResult {
+  status: LedgerHardwareStatus;
+  productName?: string;
+  signer?: LedgerWebHidSigner;
+  detail?: string;
 }
 
 export function isWebHidSupported(): boolean {
   if (typeof navigator === "undefined") return false;
   return Boolean((navigator as unknown as MinimalHidNavigator).hid);
+}
+
+/**
+ * Subscribe to browser WebHID USB connect/disconnect events for Ledger devices.
+ * Returns an unsubscribe function.
+ */
+export function subscribeLedgerHidEvents(onChange: () => void): () => void {
+  if (typeof navigator === "undefined") return () => {};
+  const hid = (navigator as unknown as MinimalHidNavigator).hid;
+  if (!hid?.addEventListener || !hid.removeEventListener) return () => {};
+
+  const handler = (ev: { device?: MinimalHidDevice }) => {
+    if (!ev.device || ev.device.vendorId === LEDGER_VENDOR_ID) {
+      onChange();
+    }
+  };
+  hid.addEventListener("connect", handler);
+  hid.addEventListener("disconnect", handler);
+  return () => {
+    hid.removeEventListener?.("connect", handler);
+    hid.removeEventListener?.("disconnect", handler);
+  };
 }
 
 /**
@@ -220,7 +259,60 @@ export class LedgerWebHidSigner {
     });
   }
 
-  private static async exchange(device: MinimalHidDevice, apdu: Uint8Array): Promise<Uint8Array> {
+  /**
+   * Silently probe any previously-paired Ledger USB device without triggering
+   * a browser permission popup. Detects whether the device is unplugged,
+   * locked / on the dashboard, or ready with the Stellar app open.
+   */
+  static async probePaired(
+    bip32Path: string = DEFAULT_STELLAR_BIP32_PATH,
+  ): Promise<LedgerProbeResult> {
+    if (typeof navigator === "undefined") {
+      return { status: "unsupported" };
+    }
+    const hid = (navigator as unknown as MinimalHidNavigator).hid;
+    if (!hid) {
+      return { status: "unsupported" };
+    }
+    let devices: MinimalHidDevice[];
+    try {
+      devices = (await hid.getDevices()).filter((d) => d.vendorId === LEDGER_VENDOR_ID);
+    } catch {
+      return { status: "disconnected" };
+    }
+    const device = devices[0];
+    if (!device) {
+      return { status: "disconnected" };
+    }
+
+    const productName = device.productName || "Ledger";
+    try {
+      if (!device.opened) {
+        await device.open();
+      }
+      const appConfig = await LedgerWebHidSigner.readAppConfig(device, 2_500);
+      const address = await LedgerWebHidSigner.readPublicKey(device, bip32Path, false, 2_500);
+      const signer = new LedgerWebHidSigner(device, {
+        address,
+        bip32Path,
+        productName,
+        appConfig,
+      });
+      return { status: "ready", productName, signer };
+    } catch (err) {
+      return {
+        status: "app_closed",
+        productName,
+        detail: err instanceof Error ? err.message : "Open the Stellar app on your Ledger.",
+      };
+    }
+  }
+
+  private static async exchange(
+    device: MinimalHidDevice,
+    apdu: Uint8Array,
+    timeoutMs: number = 120_000,
+  ): Promise<Uint8Array> {
     const packets = frameApduToHidPackets(apdu);
 
     return new Promise<Uint8Array>((resolve, reject) => {
@@ -232,7 +324,7 @@ export class LedgerWebHidSigner {
       const timeout = setTimeout(() => {
         device.removeEventListener("inputreport", onReport);
         reject(new Error("Timed out waiting for Ledger device response."));
-      }, 120_000);
+      }, timeoutMs);
 
       const onReport = (ev: { data: DataView }) => {
         const bytes = new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength);
@@ -297,9 +389,12 @@ export class LedgerWebHidSigner {
     });
   }
 
-  private static async readAppConfig(device: MinimalHidDevice): Promise<LedgerAppConfig> {
+  private static async readAppConfig(
+    device: MinimalHidDevice,
+    timeoutMs: number = 120_000,
+  ): Promise<LedgerAppConfig> {
     const apdu = new Uint8Array([CLA_STELLAR, INS_GET_APP_CONFIGURATION, 0x00, 0x00, 0x00]);
-    const res = await LedgerWebHidSigner.exchange(device, apdu);
+    const res = await LedgerWebHidSigner.exchange(device, apdu, timeoutMs);
     if (res.length < 4) {
       throw new Error("Unexpected response from Ledger Stellar app configuration.");
     }
@@ -320,6 +415,7 @@ export class LedgerWebHidSigner {
     device: MinimalHidDevice,
     bip32Path: string,
     confirmOnDevice: boolean,
+    timeoutMs: number = 120_000,
   ): Promise<string> {
     const pathBytes = encodeBip32Path(bip32Path);
     const apdu = new Uint8Array(5 + pathBytes.length);
@@ -330,7 +426,7 @@ export class LedgerWebHidSigner {
     apdu[4] = pathBytes.length;
     apdu.set(pathBytes, 5);
 
-    const res = await LedgerWebHidSigner.exchange(device, apdu);
+    const res = await LedgerWebHidSigner.exchange(device, apdu, timeoutMs);
     if (res.length < 32) {
       throw new Error("Invalid public key response from Ledger.");
     }

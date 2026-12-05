@@ -6,7 +6,10 @@ export {
   isWebHidSupported,
   type LedgerAppConfig,
   type LedgerConnectionInfo,
+  type LedgerHardwareStatus,
+  type LedgerProbeResult,
   LedgerWebHidSigner,
+  subscribeLedgerHidEvents,
 } from "./ledger-signer.js";
 export {
   base64UrlToBytes,
