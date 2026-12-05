@@ -493,11 +493,16 @@ export function createApp(options: CreateAppOptions = {}) {
         typeof body.floorPriceUsdc === "string" ? body.floorPriceUsdc.trim() : "0.10";
       const dropPerHourUsdc =
         typeof body.dropPerHourUsdc === "string" ? body.dropPerHourUsdc.trim() : "0.10";
+      const intervalSeconds =
+        typeof body.intervalSeconds === "string" && Number(body.intervalSeconds) > 0
+          ? Math.floor(Number(body.intervalSeconds))
+          : 3600;
       const parsed = PricingRuleSchema.safeParse({
         type: "dutch",
         startPriceUsdc: priceUsdc,
         floorPriceUsdc,
         dropPerHourUsdc,
+        intervalSeconds,
         startedAtIso: new Date().toISOString(),
       });
       if (!parsed.success) {

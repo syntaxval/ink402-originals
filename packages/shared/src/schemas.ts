@@ -17,6 +17,7 @@ export const PricingRuleSchema = z.discriminatedUnion("type", [
     startPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
     floorPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
     dropPerHourUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
+    intervalSeconds: z.number().int().positive().optional(),
     startedAtIso: z.string().datetime(),
   }),
   z.object({
@@ -187,11 +188,12 @@ export function calculateCurrentPriceUsdc(rule: PricingRule, now: Date = new Dat
 
   const startUnits = BigInt(usdcToAtomicUnits(rule.startPriceUsdc));
   const floorUnits = BigInt(usdcToAtomicUnits(rule.floorPriceUsdc));
-  const dropPerHourUnits = BigInt(usdcToAtomicUnits(rule.dropPerHourUsdc));
+  const dropPerIntervalUnits = BigInt(usdcToAtomicUnits(rule.dropPerHourUsdc));
+  const intervalMs = (rule.intervalSeconds ?? 3600) * 1000;
 
   const elapsedMs = Math.max(0, now.getTime() - new Date(rule.startedAtIso).getTime());
-  const elapsedHours = BigInt(Math.floor(elapsedMs / 3_600_000));
-  const totalDrop = elapsedHours * dropPerHourUnits;
+  const elapsedSteps = BigInt(Math.floor(elapsedMs / intervalMs));
+  const totalDrop = elapsedSteps * dropPerIntervalUnits;
   const current = startUnits > totalDrop ? startUnits - totalDrop : 0n;
   const clamped = current < floorUnits ? floorUnits : current;
 

@@ -1,4 +1,8 @@
-import type { CatalogItemPreview, DemoAccountResponse } from "@ink402/shared";
+import {
+  type CatalogItemPreview,
+  calculateCurrentPriceUsdc,
+  type DemoAccountResponse,
+} from "@ink402/shared";
 import {
   checkPasskeySupport,
   isWebHidSupported,
@@ -116,6 +120,8 @@ export function App() {
   const [suggestedPriceUsdc, setSuggestedPriceUsdc] = useState("1.00");
   const [floorPriceUsdc, setFloorPriceUsdc] = useState("0.05");
   const [dropPerHourUsdc, setDropPerHourUsdc] = useState("0.05");
+  const [dutchIntervalSec, setDutchIntervalSec] = useState("10");
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [tipBySlug, setTipBySlug] = useState<Record<string, string>>({});
   const [contentText, setContentText] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -232,6 +238,14 @@ export function App() {
     queryFn: fetchSplitterStatus,
     staleTime: 30_000,
   });
+
+  // Live 1-second ticker when any Dutch Auction item is on screen
+  const hasDutchItems = Boolean(catalogQuery.data?.some((i) => i.pricing.type === "dutch"));
+  useEffect(() => {
+    if (!hasDutchItems) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasDutchItems]);
 
   // Auto-load owned items from localStorage entitlement tokens on refresh (zero clicks!)
   useEffect(() => {
@@ -431,6 +445,7 @@ export function App() {
     if (pricingType === "dutch") {
       form.append("floorPriceUsdc", floorPriceUsdc);
       form.append("dropPerHourUsdc", dropPerHourUsdc);
+      form.append("intervalSeconds", dutchIntervalSec);
     } else if (pricingType === "pwyw") {
       form.append("suggestedPriceUsdc", suggestedPriceUsdc);
     }
@@ -1018,7 +1033,11 @@ export function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 md:col-span-2">
+              <div
+                className={`grid gap-2 md:col-span-2 ${
+                  pricingType === "dutch" ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"
+                }`}
+              >
                 <div className="space-y-1">
                   <label htmlFor="studio-price" className="text-xs font-medium text-slate-300">
                     {pricingType === "dutch"
@@ -1068,7 +1087,7 @@ export function App() {
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="studio-drop" className="text-xs font-medium text-slate-300">
-                        Drop / Hour (USDC)
+                        Drop Amount (USDC)
                       </label>
                       <input
                         id="studio-drop"
@@ -1077,6 +1096,26 @@ export function App() {
                         onChange={(e) => setDropPerHourUsdc(e.target.value)}
                         className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
                       />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="studio-interval"
+                        className="text-xs font-medium text-slate-300"
+                      >
+                        Drop Every
+                      </label>
+                      <select
+                        id="studio-interval"
+                        value={dutchIntervalSec}
+                        onChange={(e) => setDutchIntervalSec(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                      >
+                        <option value="10">10 seconds (Live Demo)</option>
+                        <option value="60">1 minute</option>
+                        <option value="900">15 minutes</option>
+                        <option value="3600">1 hour</option>
+                        <option value="86400">24 hours</option>
+                      </select>
                     </div>
                   </>
                 )}
@@ -1158,6 +1197,31 @@ export function App() {
             const unlocked = unlockedMap[item.slug];
             const isAutoLoadingOwned =
               item.accessMode === "unlock_once" && Boolean(entitlements[item.slug]) && !unlocked;
+            const livePriceUsdc =
+              item.pricing.type === "dutch"
+                ? calculateCurrentPriceUsdc(item.pricing, new Date(nowMs))
+                : item.currentPriceUsdc;
+            let dutchNote: string | null = null;
+            if (item.pricing.type === "dutch" && !unlocked) {
+              const atFloor = Number(livePriceUsdc) <= Number(item.pricing.floorPriceUsdc);
+              if (atFloor) {
+                dutchNote = `Dutch Auction • At floor (${item.pricing.floorPriceUsdc} USDC)`;
+              } else {
+                const intervalSec = item.pricing.intervalSeconds ?? 3600;
+                const elapsedSec = Math.max(
+                  0,
+                  Math.floor((nowMs - new Date(item.pricing.startedAtIso).getTime()) / 1000),
+                );
+                const remSec = intervalSec - (elapsedSec % intervalSec);
+                const remLabel =
+                  remSec >= 3600
+                    ? `${Math.ceil(remSec / 60)}m`
+                    : remSec >= 60
+                      ? `${Math.floor(remSec / 60)}m ${remSec % 60}s`
+                      : `${remSec}s`;
+                dutchNote = `Dutch Auction • -$${item.pricing.dropPerHourUsdc} in ${remLabel} (floor $${item.pricing.floorPriceUsdc})`;
+              }
+            }
             const previewImage =
               typeof item.previewPayload.previewDataUri === "string"
                 ? item.previewPayload.previewDataUri
@@ -1177,9 +1241,14 @@ export function App() {
                       {item.kind}
                     </span>
                     <span className="font-mono text-sm font-semibold text-amber-300">
-                      {item.currentPriceUsdc} USDC
+                      {livePriceUsdc} USDC
                     </span>
                   </div>
+                  {dutchNote && (
+                    <div className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 font-mono text-[11px] text-amber-200">
+                      {dutchNote}
+                    </div>
+                  )}
 
                   <div>
                     <h3 className="text-base font-semibold text-slate-100">{item.title}</h3>
@@ -1391,13 +1460,13 @@ export function App() {
                             )}
                             {item.accessMode === "pay_per_call"
                               ? Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                ? `Call API (${item.currentPriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                : `Call API (${item.currentPriceUsdc} USDC)`
+                                ? `Call API (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                : `Call API (${livePriceUsdc} USDC)`
                               : item.unlocked
                                 ? "Owned — Open Copy (Free)"
                                 : Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                  ? `Unlock (${item.currentPriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                  : `Unlock for ${item.currentPriceUsdc} USDC`}
+                                  ? `Unlock (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                  : `Unlock for ${livePriceUsdc} USDC`}
                           </>
                         )}
                       </button>
