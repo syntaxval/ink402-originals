@@ -4,6 +4,7 @@ members = [
     "splitter",
     "passkey-account",
     "budget-vault",
+    "auction",
 ]
 
 [workspace.dependencies]

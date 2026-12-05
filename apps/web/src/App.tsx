@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Film,
   Fingerprint,
+  Gavel,
   Heart,
   Image as ImageIcon,
   Loader2,
@@ -43,17 +44,21 @@ import {
   type AutographVerifyResult,
   activateLedgerTestnetUsdc,
   approveAgentBudgetWithLedger,
+  type EnglishAuctionState,
   fetchAgentBudget,
   fetchCatalog,
   fetchDemoBalance,
+  fetchEnglishAuction,
   fetchLedgerStatus,
   fetchSplitterStatus,
   type HttpTraceEntry,
   type LedgerAccountStatus,
   type PasskeyWalletState,
+  placeEnglishBid,
   provisionDemoAccount,
   provisionPasskeyWallet,
   publishCreatorItem,
+  settleEnglishAuctionApi,
   type UnlockResult,
   unlockItemWithX402,
   verifyImageAutograph,
@@ -115,12 +120,19 @@ export function App() {
     "photo",
   );
   const [accessMode, setAccessMode] = useState<"unlock_once" | "pay_per_call">("unlock_once");
-  const [pricingType, setPricingType] = useState<"fixed" | "dutch" | "pwyw">("fixed");
+  const [pricingType, setPricingType] = useState<"fixed" | "dutch" | "pwyw" | "english_auction">(
+    "fixed",
+  );
   const [priceUsdc, setPriceUsdc] = useState("0.25");
   const [suggestedPriceUsdc, setSuggestedPriceUsdc] = useState("1.00");
   const [floorPriceUsdc, setFloorPriceUsdc] = useState("0.05");
   const [dropPerHourUsdc, setDropPerHourUsdc] = useState("0.05");
   const [dutchIntervalSec, setDutchIntervalSec] = useState("10");
+  const [auctionMinIncrement, setAuctionMinIncrement] = useState("0.25");
+  const [auctionDurationSec, setAuctionDurationSec] = useState("60");
+  const [bidAmountBySlug, setBidAmountBySlug] = useState<Record<string, string>>({});
+  const [auctionMap, setAuctionMap] = useState<Record<string, EnglishAuctionState>>({});
+  const [biddingSlug, setBiddingSlug] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tipBySlug, setTipBySlug] = useState<Record<string, string>>({});
   const [contentText, setContentText] = useState("");
@@ -239,13 +251,37 @@ export function App() {
     staleTime: 30_000,
   });
 
-  // Live 1-second ticker when any Dutch Auction item is on screen
-  const hasDutchItems = Boolean(catalogQuery.data?.some((i) => i.pricing.type === "dutch"));
+  // Live 1-second ticker when any Dutch or English Auction item is on screen
+  const hasTimedItems = Boolean(
+    catalogQuery.data?.some(
+      (i) => i.pricing.type === "dutch" || i.pricing.type === "english_auction",
+    ),
+  );
   useEffect(() => {
-    if (!hasDutchItems) return;
+    if (!hasTimedItems) return;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [hasDutchItems]);
+  }, [hasTimedItems]);
+
+  // Fetch & refresh on-chain Soroban English Auction state
+  useEffect(() => {
+    const auctionItems = (catalogQuery.data ?? []).filter(
+      (i) => i.pricing.type === "english_auction",
+    );
+    if (auctionItems.length === 0) return;
+    const refresh = () => {
+      for (const item of auctionItems) {
+        void fetchEnglishAuction(item.slug).then((state) => {
+          if (state) {
+            setAuctionMap((prev) => ({ ...prev, [item.slug]: state }));
+          }
+        });
+      }
+    };
+    refresh();
+    const id = setInterval(refresh, 6000);
+    return () => clearInterval(id);
+  }, [catalogQuery.data]);
 
   // Auto-load owned items from localStorage entitlement tokens on refresh (zero clicks!)
   useEffect(() => {
@@ -448,6 +484,9 @@ export function App() {
       form.append("intervalSeconds", dutchIntervalSec);
     } else if (pricingType === "pwyw") {
       form.append("suggestedPriceUsdc", suggestedPriceUsdc);
+    } else if (pricingType === "english_auction") {
+      form.append("minIncrementUsdc", auctionMinIncrement);
+      form.append("auctionDurationSeconds", auctionDurationSec);
     }
     if ((kind === "photo" || kind === "video" || kind === "audio") && uploadFile) {
       form.append("file", uploadFile);
@@ -506,6 +545,82 @@ export function App() {
       }
       void queryClient.invalidateQueries({ queryKey: ["catalog"] });
       void queryClient.invalidateQueries({ queryKey: ["splitter-status"] });
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
+  const bidMutation = useMutation({
+    mutationFn: async ({ slug, amountUsdc }: { slug: string; amountUsdc: string }) => {
+      if (!signer || signer instanceof LedgerWebHidSigner) {
+        throw new Error("Connect a Passkey or Demo Wallet to place Soroban English Auction bids.");
+      }
+      setBiddingSlug(slug);
+      try {
+        const res = await placeEnglishBid({ slug, signer, amountUsdc });
+        const latestBalance = activeAddress ? await fetchDemoBalance(activeAddress) : balanceUsdc;
+        return { slug, amountUsdc, res, latestBalance };
+      } finally {
+        setBiddingSlug(null);
+      }
+    },
+    onSuccess: ({ slug, amountUsdc, res, latestBalance }) => {
+      setErrorBanner(null);
+      setBalanceUsdc(latestBalance);
+      if (res.auction) {
+        setAuctionMap((prev) => ({ ...prev, [slug]: res.auction as EnglishAuctionState }));
+      }
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: `POST /api/auctions/${slug}/bid`,
+          status: 201,
+          summary: `Placed ${amountUsdc} USDC bid on Soroban Ink402EnglishAuction (outbid leader auto-refunded!)`,
+          explorerUrl: res.explorerUrl,
+        },
+        ...prev,
+      ]);
+    },
+    onError: (err) => setErrorBanner(err.message),
+  });
+
+  const settleAuctionMutation = useMutation({
+    mutationFn: async (item: CatalogItemPreview) => {
+      setBiddingSlug(item.slug);
+      try {
+        const res = await settleEnglishAuctionApi(item.slug);
+        const refreshed = await fetchEnglishAuction(item.slug);
+        return { item, res, refreshed };
+      } finally {
+        setBiddingSlug(null);
+      }
+    },
+    onSuccess: ({ item, res, refreshed }) => {
+      setErrorBanner(null);
+      if (refreshed) {
+        setAuctionMap((prev) => ({ ...prev, [item.slug]: refreshed }));
+      }
+      if (res.entitlementToken && res.settled.winner === activeAddress) {
+        setEntitlements((prev) => {
+          const next = { ...prev, [item.slug]: res.entitlementToken as string };
+          localStorage.setItem("ink402_entitlements", JSON.stringify(next));
+          return next;
+        });
+      }
+      setTraces((prev) => [
+        {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toLocaleTimeString(),
+          step: `POST /api/auctions/${item.slug}/settle`,
+          status: 200,
+          summary: res.settled.winner
+            ? `Settled! Winner ${res.settled.winner.slice(0, 8)}… won for ${res.settled.winningBidUsdc} USDC (${res.settled.creatorAmountUsdc} creator + ${res.settled.feeAmountUsdc} treasury)`
+            : "Auction ended with no bids.",
+          explorerUrl: res.settled.explorerUrl,
+        },
+        ...prev,
+      ]);
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] });
     },
     onError: (err) => setErrorBanner(err.message),
   });
@@ -1023,12 +1138,17 @@ export function App() {
                   <select
                     id="studio-pricing"
                     value={pricingType}
-                    onChange={(e) => setPricingType(e.target.value as "fixed" | "dutch" | "pwyw")}
+                    onChange={(e) =>
+                      setPricingType(
+                        e.target.value as "fixed" | "dutch" | "pwyw" | "english_auction",
+                      )
+                    }
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
                   >
                     <option value="fixed">Fixed Price (USDC)</option>
                     <option value="pwyw">Pay-What-You-Want (Min + Tip)</option>
                     <option value="dutch">Dutch Auction (Decaying)</option>
+                    <option value="english_auction">Exclusive English Auction (1-of-1)</option>
                   </select>
                 </div>
               </div>
@@ -1042,9 +1162,11 @@ export function App() {
                   <label htmlFor="studio-price" className="text-xs font-medium text-slate-300">
                     {pricingType === "dutch"
                       ? "Start Price (USDC)"
-                      : pricingType === "pwyw"
-                        ? "Minimum Price (USDC)"
-                        : "Price (USDC)"}
+                      : pricingType === "english_auction"
+                        ? "Reserve Price (USDC)"
+                        : pricingType === "pwyw"
+                          ? "Minimum Price (USDC)"
+                          : "Price (USDC)"}
                   </label>
                   <input
                     id="studio-price"
@@ -1070,6 +1192,38 @@ export function App() {
                       className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
                     />
                   </div>
+                )}
+                {pricingType === "english_auction" && (
+                  <>
+                    <div className="space-y-1">
+                      <label htmlFor="studio-inc" className="text-xs font-medium text-slate-300">
+                        Min Bid Increment (USDC)
+                      </label>
+                      <input
+                        id="studio-inc"
+                        required
+                        value={auctionMinIncrement}
+                        onChange={(e) => setAuctionMinIncrement(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="studio-dur" className="text-xs font-medium text-slate-300">
+                        Auction Duration
+                      </label>
+                      <select
+                        id="studio-dur"
+                        value={auctionDurationSec}
+                        onChange={(e) => setAuctionDurationSec(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                      >
+                        <option value="60">60 seconds (Live Demo)</option>
+                        <option value="300">5 minutes</option>
+                        <option value="3600">1 hour</option>
+                        <option value="86400">24 hours</option>
+                      </select>
+                    </div>
+                  </>
                 )}
                 {pricingType === "dutch" && (
                   <>
@@ -1374,116 +1528,232 @@ export function App() {
                   )}
                 </div>
 
-                {(!item.unlocked || item.accessMode === "pay_per_call") && (
-                  <div className="mt-4 space-y-1.5 rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="inline-flex items-center gap-1 font-medium text-rose-300">
-                        <Heart className="h-3 w-3" />
-                        {item.pricing.type === "pwyw"
-                          ? `Pay-What-You-Want (min ${item.currentPriceUsdc})`
-                          : "Optional Fan Tip"}
-                      </span>
-                      <span className="text-[10px] text-slate-400">100% creator · 0% fee</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {["0", "0.50", "1.00", "5.00"].map((preset) => {
-                        const activeTip = getEffectiveTipUsdc(item, tipBySlug);
-                        const isSelected = Number(activeTip) === Number(preset);
-                        return (
+                {item.pricing.type === "english_auction" && !unlocked ? (
+                  (() => {
+                    const a = auctionMap[item.slug];
+                    const endMs = a
+                      ? a.endTimestamp * 1000
+                      : new Date(item.pricing.endsAtIso).getTime();
+                    const remSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+                    const isEnded = remSec === 0;
+                    const minBid = a?.nextMinBidUsdc ?? item.pricing.reservePriceUsdc;
+                    const bidInput = bidAmountBySlug[item.slug] ?? minBid;
+                    const isLeader = Boolean(a?.highestBidder && a.highestBidder === activeAddress);
+                    return (
+                      <div className="mt-4 space-y-2.5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+                            <Gavel className="h-3.5 w-3.5" />
+                            1-of-1 English Auction
+                          </span>
+                          <span className="font-mono text-amber-200">
+                            {a?.settled
+                              ? "Settled"
+                              : isEnded
+                                ? "Ended — Ready to Settle"
+                                : `Ends in ${remSec}s`}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1 font-mono text-[11px] text-slate-300">
+                          <div className="flex justify-between">
+                            <span>
+                              Highest:{" "}
+                              <strong className="text-amber-200">
+                                {a && a.bidCount > 0 ? `${a.highestBidUsdc} USDC` : "No bids yet"}
+                              </strong>
+                            </span>
+                            <span className="text-slate-400">{a?.bidCount ?? 0} bids</span>
+                          </div>
+                          {a?.highestBidder && (
+                            <div className="truncate text-[10px] text-slate-400">
+                              Leader:{" "}
+                              <span className={isLeader ? "text-emerald-300 font-semibold" : ""}>
+                                {isLeader
+                                  ? "YOU (Winning!)"
+                                  : `${a.highestBidder.slice(0, 8)}…${a.highestBidder.slice(-6)}`}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {!isEnded && !a?.settled ? (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Bid amount in USDC for ${item.title}`}
+                              value={bidInput}
+                              onChange={(e) =>
+                                setBidAmountBySlug((prev) => ({
+                                  ...prev,
+                                  [item.slug]: e.target.value.replace(/[^0-9.]/g, ""),
+                                }))
+                              }
+                              className="w-24 rounded-lg border border-amber-400/30 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-amber-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                bidMutation.mutate({ slug: item.slug, amountUsdc: bidInput })
+                              }
+                              disabled={biddingSlug === item.slug}
+                              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+                            >
+                              {biddingSlug === item.slug ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  Bidding…
+                                </>
+                              ) : (
+                                <>
+                                  <Gavel className="h-3.5 w-3.5" />
+                                  Place Bid (min {minBid})
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        ) : !a?.settled ? (
                           <button
-                            key={preset}
                             type="button"
-                            onClick={() =>
-                              setTipBySlug((prev) => ({ ...prev, [item.slug]: preset }))
-                            }
-                            className={`cursor-pointer rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition ${
-                              isSelected
-                                ? "bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50"
-                                : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                            }`}
+                            onClick={() => settleAuctionMutation.mutate(item)}
+                            disabled={biddingSlug === item.slug}
+                            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-60"
                           >
-                            {preset === "0" ? "No tip" : `+$${preset}`}
-                          </button>
-                        );
-                      })}
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        aria-label={`Custom tip in USDC for ${item.title}`}
-                        placeholder="Custom"
-                        value={tipBySlug[item.slug] ?? ""}
-                        onChange={(e) => {
-                          const val = e.target.value.replace(/[^0-9.]/g, "");
-                          setTipBySlug((prev) => ({ ...prev, [item.slug]: val }));
-                        }}
-                        className="w-16 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-800/80">
-                  {unlocked && item.accessMode === "unlock_once" ? (
-                    <button
-                      type="button"
-                      onClick={() => handleDownload(item, unlocked)}
-                      className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/40 transition hover:bg-emerald-500/30"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download Autographed Copy
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => unlockMutation.mutate(item)}
-                        disabled={unlockMutation.isPending || isAutoLoadingOwned}
-                        className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${
-                          item.unlocked
-                            ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
-                            : "bg-slate-100 text-slate-950 hover:bg-white"
-                        }`}
-                      >
-                        {unlockingSlug === item.slug ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            {item.unlocked
-                              ? "Loading Owned Copy (Free)…"
-                              : "Settling on Stellar (~5s)…"}
-                          </>
-                        ) : (
-                          <>
-                            {item.unlocked ? (
-                              <Unlock className="h-3.5 w-3.5" />
+                            {biddingSlug === item.slug ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                Settling on Soroban…
+                              </>
                             ) : (
-                              <Lock className="h-3.5 w-3.5" />
+                              "Settle Auction & Claim Exclusive Master"
                             )}
-                            {item.accessMode === "pay_per_call"
-                              ? Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                ? `Call API (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                : `Call API (${livePriceUsdc} USDC)`
-                              : item.unlocked
-                                ? "Owned — Open Copy (Free)"
-                                : Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                  ? `Unlock (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                  : `Unlock for ${livePriceUsdc} USDC`}
-                          </>
+                          </button>
+                        ) : (
+                          <div className="text-[11px] text-slate-400">
+                            Exclusive rights awarded to{" "}
+                            <span className="font-mono text-amber-200">
+                              {a.highestBidder?.slice(0, 8)}…
+                            </span>
+                          </div>
                         )}
-                      </button>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <>
+                    {(!item.unlocked || item.accessMode === "pay_per_call") && (
+                      <div className="mt-4 space-y-1.5 rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="inline-flex items-center gap-1 font-medium text-rose-300">
+                            <Heart className="h-3 w-3" />
+                            {item.pricing.type === "pwyw"
+                              ? `Pay-What-You-Want (min ${item.currentPriceUsdc})`
+                              : "Optional Fan Tip"}
+                          </span>
+                          <span className="text-[10px] text-slate-400">100% creator · 0% fee</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {["0", "0.50", "1.00", "5.00"].map((preset) => {
+                            const activeTip = getEffectiveTipUsdc(item, tipBySlug);
+                            const isSelected = Number(activeTip) === Number(preset);
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() =>
+                                  setTipBySlug((prev) => ({ ...prev, [item.slug]: preset }))
+                                }
+                                className={`cursor-pointer rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition ${
+                                  isSelected
+                                    ? "bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50"
+                                    : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                                }`}
+                              >
+                                {preset === "0" ? "No tip" : `+$${preset}`}
+                              </button>
+                            );
+                          })}
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            aria-label={`Custom tip in USDC for ${item.title}`}
+                            placeholder="Custom"
+                            value={tipBySlug[item.slug] ?? ""}
+                            onChange={(e) => {
+                              const val = e.target.value.replace(/[^0-9.]/g, "");
+                              setTipBySlug((prev) => ({ ...prev, [item.slug]: val }));
+                            }}
+                            className="w-16 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
+                          />
+                        </div>
+                      </div>
+                    )}
 
-                      {unlocked && (
+                    <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-800/80">
+                      {unlocked && item.accessMode === "unlock_once" ? (
                         <button
                           type="button"
                           onClick={() => handleDownload(item, unlocked)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                          title="Download autographed file"
+                          className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/40 transition hover:bg-emerald-500/30"
                         >
                           <Download className="h-3.5 w-3.5" />
+                          Download Autographed Copy
                         </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => unlockMutation.mutate(item)}
+                            disabled={unlockMutation.isPending || isAutoLoadingOwned}
+                            className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${
+                              item.unlocked
+                                ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
+                                : "bg-slate-100 text-slate-950 hover:bg-white"
+                            }`}
+                          >
+                            {unlockingSlug === item.slug ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                {item.unlocked
+                                  ? "Loading Owned Copy (Free)…"
+                                  : "Settling on Stellar (~5s)…"}
+                              </>
+                            ) : (
+                              <>
+                                {item.unlocked ? (
+                                  <Unlock className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Lock className="h-3.5 w-3.5" />
+                                )}
+                                {item.accessMode === "pay_per_call"
+                                  ? Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
+                                    ? `Call API (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                    : `Call API (${livePriceUsdc} USDC)`
+                                  : item.unlocked
+                                    ? "Owned — Open Copy (Free)"
+                                    : Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
+                                      ? `Unlock (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                      : `Unlock for ${livePriceUsdc} USDC`}
+                              </>
+                            )}
+                          </button>
+
+                          {unlocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleDownload(item, unlocked)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                              title="Download autographed file"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </>
                       )}
-                    </>
-                  )}
-                </div>
+                    </div>
+                  </>
+                )}
               </article>
             );
           })}

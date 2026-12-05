@@ -25,6 +25,13 @@ export const PricingRuleSchema = z.discriminatedUnion("type", [
     minPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/, "Invalid minimum USDC amount"),
     suggestedPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/, "Invalid suggested USDC amount"),
   }),
+  z.object({
+    type: z.literal("english_auction"),
+    reservePriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/, "Invalid reserve USDC amount"),
+    minIncrementUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/, "Invalid increment USDC amount"),
+    endsAtIso: z.string().datetime(),
+    auctionContractId: z.string().optional(),
+  }),
 ]);
 export type PricingRule = z.infer<typeof PricingRuleSchema>;
 
@@ -184,6 +191,9 @@ export function calculateCurrentPriceUsdc(rule: PricingRule, now: Date = new Dat
   }
   if (rule.type === "pwyw") {
     return atomicUnitsToUsdc(usdcToAtomicUnits(rule.minPriceUsdc));
+  }
+  if (rule.type === "english_auction") {
+    return atomicUnitsToUsdc(usdcToAtomicUnits(rule.reservePriceUsdc));
   }
 
   const startUnits = BigInt(usdcToAtomicUnits(rule.startPriceUsdc));
