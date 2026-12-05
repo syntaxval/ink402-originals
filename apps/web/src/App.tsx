@@ -13,8 +13,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Code2,
+  Compass,
   Cpu,
   Download,
   ExternalLink,
@@ -26,6 +29,7 @@ import {
   Loader2,
   Lock,
   Music,
+  PenTool,
   PlusCircle,
   RefreshCw,
   SearchCheck,
@@ -36,8 +40,9 @@ import {
   Upload,
   Utensils,
   Wallet,
+  X,
 } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ActivatedAgentSession,
   type AgentBudgetPolicy,
@@ -110,7 +115,31 @@ export function App() {
   const [traces, setTraces] = useState<HttpTraceEntry[]>([]);
   const [verifyResult, setVerifyResult] = useState<AutographVerifyResult | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [showStudio, setShowStudio] = useState(false);
+  const [activeTab, setActiveTab] = useState<"discover" | "studio">("discover");
+  const [studioSection, setStudioSection] = useState<"publish" | "verify">("publish");
+  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
+  const [devMode, setDevMode] = useState(false);
+  const walletMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!walletMenuOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (walletMenuRef.current && !walletMenuRef.current.contains(event.target as Node)) {
+        setWalletMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setWalletMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [walletMenuOpen]);
 
   // Creator Studio form state
   const [title, setTitle] = useState("");
@@ -453,7 +482,7 @@ export function App() {
       setSummary("");
       setContentText("");
       setUploadFile(null);
-      setShowStudio(false);
+      setActiveTab("discover");
       setTraces((prev) => [
         {
           id: crypto.randomUUID(),
@@ -677,172 +706,423 @@ export function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const activeWalletSummary = useMemo(() => {
+    if (activeWalletMode === "passkey" && passkeyWallet) {
+      return {
+        label: "Touch ID",
+        shortAddress: `${passkeyWallet.contractId.slice(0, 5)}…${passkeyWallet.contractId.slice(-4)}`,
+        balance: balanceUsdc,
+        accent: "amber" as const,
+      };
+    }
+    if (activeWalletMode === "ledger" && ledgerSigner) {
+      return {
+        label: "Ledger",
+        shortAddress: `${ledgerSigner.address.slice(0, 5)}…${ledgerSigner.address.slice(-4)}`,
+        balance: ledgerStatus?.balanceUsdc ?? balanceUsdc,
+        accent: "sky" as const,
+      };
+    }
+    if (activeWalletMode === "agent" && agentSession) {
+      return {
+        label: "AI Agent",
+        shortAddress: `${agentSession.agentAddress.slice(0, 5)}…${agentSession.agentAddress.slice(-4)}`,
+        balance: agentPolicy?.remainingUsdc ?? balanceUsdc,
+        accent: "violet" as const,
+      };
+    }
+    if (demoAccount) {
+      return {
+        label: "Demo Pocket",
+        shortAddress: `${demoAccount.address.slice(0, 5)}…${demoAccount.address.slice(-4)}`,
+        balance: balanceUsdc,
+        accent: "emerald" as const,
+      };
+    }
+    return null;
+  }, [
+    activeWalletMode,
+    passkeyWallet,
+    ledgerSigner,
+    ledgerStatus,
+    agentSession,
+    agentPolicy,
+    demoAccount,
+    balanceUsdc,
+  ]);
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur sticky top-0 z-20">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-400/15 text-amber-400 ring-1 ring-amber-400/30">
-              <Fingerprint className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight">ink402</h1>
-              <p className="text-xs text-slate-400">
-                Permissionless HTTP 402 Paywalls &amp; Forensic Autographs on Stellar
-              </p>
-            </div>
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+          {/* Left: Brand + Primary 2-tab Nav */}
+          <div className="flex items-center gap-6">
+            <button
+              type="button"
+              onClick={() => setActiveTab("discover")}
+              className="flex cursor-pointer items-center gap-3 text-left group"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-400 ring-1 ring-amber-400/30 transition group-hover:bg-amber-400/20">
+                <Fingerprint className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-lg font-semibold leading-tight tracking-tight text-slate-50">
+                  ink402
+                </h1>
+                <p className="text-[11px] text-slate-400">Tap to unlock · Signed in ink.</p>
+              </div>
+            </button>
+
+            <nav
+              aria-label="Primary navigation"
+              className="flex items-center rounded-xl border border-slate-800/90 bg-slate-900/80 p-1"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab("discover")}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  activeTab === "discover"
+                    ? "bg-slate-800 text-slate-50 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5 text-amber-400" />
+                Discover
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("studio")}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  activeTab === "studio"
+                    ? "bg-slate-800 text-slate-50 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <PenTool className="h-3.5 w-3.5 text-amber-400" />
+                Studio
+              </button>
+            </nav>
           </div>
 
-          <div className="flex items-center gap-3">
-            {splitterQuery.data?.active && splitterQuery.data.splitter && (
+          {/* Right: Unified Wallet Pill + Subtle Dev Toggle */}
+          <div className="flex items-center gap-2.5">
+            {devMode && splitterQuery.data?.active && splitterQuery.data.splitter && (
               <a
                 href={splitterQuery.data.splitter.explorerUrl}
                 target="_blank"
                 rel="noreferrer"
                 title={`Soroban Ink402Splitter ${splitterQuery.data.splitter.contractId} — ${splitterQuery.data.splitter.totalPayments} payments (${splitterQuery.data.splitter.totalVolumeUsdc} USDC)`}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 transition hover:border-violet-400/60"
+                className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-2.5 py-1.5 text-[11px] font-medium text-violet-200 transition hover:border-violet-400/60"
               >
-                <span className="h-2 w-2 rounded-full bg-violet-400" />
-                <span>
-                  Soroban Splitter ({(splitterQuery.data.splitter.feeBps / 100).toFixed(1)}% ·{" "}
-                  {(splitterQuery.data.splitter.maxFeeBps / 100).toFixed(0)}% cap)
-                </span>
+                <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+                <span>Splitter {(splitterQuery.data.splitter.feeBps / 100).toFixed(1)}%</span>
                 <ExternalLink className="h-3 w-3 text-violet-300" />
               </a>
             )}
 
+            {/* Unified Wallet Switcher Pill */}
+            <div ref={walletMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={walletMenuOpen}
+                onClick={() => setWalletMenuOpen((v) => !v)}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  activeWalletSummary?.accent === "amber"
+                    ? "border-amber-400/40 bg-amber-400/10 text-amber-100 hover:border-amber-400/70"
+                    : activeWalletSummary?.accent === "sky"
+                      ? "border-sky-400/40 bg-sky-500/10 text-sky-100 hover:border-sky-400/70"
+                      : activeWalletSummary?.accent === "violet"
+                        ? "border-violet-400/40 bg-violet-500/10 text-violet-100 hover:border-violet-400/70"
+                        : activeWalletSummary?.accent === "emerald"
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-100 hover:border-emerald-400/60"
+                          : "border-amber-400/50 bg-amber-400 text-slate-950 hover:bg-amber-300"
+                }`}
+              >
+                {activeWalletSummary?.accent === "amber" ? (
+                  <Fingerprint className="h-4 w-4 text-amber-300" />
+                ) : activeWalletSummary?.accent === "sky" ? (
+                  <Cpu className="h-4 w-4 text-sky-400" />
+                ) : activeWalletSummary?.accent === "violet" ? (
+                  <Bot className="h-4 w-4 text-violet-300" />
+                ) : activeWalletSummary?.accent === "emerald" ? (
+                  <Sparkles className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <Wallet className="h-4 w-4" />
+                )}
+
+                <span>{activeWalletSummary ? activeWalletSummary.label : "Connect Wallet"}</span>
+
+                {activeWalletSummary && (
+                  <span className="rounded-md bg-slate-950/60 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-slate-100">
+                    ${Number(activeWalletSummary.balance).toFixed(2)}
+                  </span>
+                )}
+
+                <ChevronDown
+                  className={`h-3.5 w-3.5 opacity-70 transition-transform ${
+                    walletMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {walletMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-80 origin-top-right rounded-2xl border border-slate-800 bg-slate-900/95 p-2 shadow-2xl shadow-black/60 backdrop-blur-xl"
+                >
+                  <div className="flex items-center justify-between px-2.5 py-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Your Wallets
+                    </span>
+                    <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/20">
+                      Testnet · $0 Gas
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    {/* 1. Touch ID Passkey */}
+                    {passkeySupported && (
+                      <div
+                        className={`flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
+                          activeWalletMode === "passkey" && passkeyWallet
+                            ? "bg-amber-400/10 ring-1 ring-amber-400/30"
+                            : "hover:bg-slate-800/80"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={startPasskeyMutation.isPending}
+                          onClick={() => {
+                            if (passkeyWallet) {
+                              setActiveWalletMode("passkey");
+                              void fetchDemoBalance(passkeyWallet.contractId).then((bal) =>
+                                setBalanceUsdc(bal),
+                              );
+                            } else {
+                              startPasskeyMutation.mutate();
+                            }
+                            setWalletMenuOpen(false);
+                          }}
+                          className="flex flex-1 cursor-pointer items-center gap-2.5 text-left disabled:opacity-60"
+                        >
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300">
+                            {startPasskeyMutation.isPending ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Fingerprint className="h-4 w-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                              <span>Touch ID Passkey</span>
+                              {!passkeyWallet && (
+                                <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
+                                  Recommended
+                                </span>
+                              )}
+                            </div>
+                            <div className="truncate font-mono text-[10px] text-slate-400">
+                              {passkeyWallet
+                                ? `${passkeyWallet.contractId.slice(0, 8)}…${passkeyWallet.contractId.slice(-6)}`
+                                : "Create biometric smart wallet"}
+                            </div>
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-1">
+                          {passkeyWallet && (
+                            <a
+                              href={passkeyWallet.explorerUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="View Passkey Smart Account on Stellar Expert"
+                              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-amber-300"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                          {activeWalletMode === "passkey" && passkeyWallet && (
+                            <Check className="h-4 w-4 text-amber-300" />
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2. Demo Pocket */}
+                    <div
+                      className={`flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
+                        activeWalletMode === "demo" && demoAccount
+                          ? "bg-emerald-500/10 ring-1 ring-emerald-500/30"
+                          : "hover:bg-slate-800/80"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={startDemoMutation.isPending}
+                        onClick={() => {
+                          if (demoAccount) {
+                            setActiveWalletMode("demo");
+                            void fetchDemoBalance(demoAccount.address).then((bal) =>
+                              setBalanceUsdc(bal),
+                            );
+                          } else {
+                            startDemoMutation.mutate(false);
+                          }
+                          setWalletMenuOpen(false);
+                        }}
+                        className="flex flex-1 cursor-pointer items-center gap-2.5 text-left disabled:opacity-60"
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+                          {startDemoMutation.isPending ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-4 w-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-100">Demo Pocket</div>
+                          <div className="truncate font-mono text-[10px] text-slate-400">
+                            {demoAccount
+                              ? `${demoAccount.address.slice(0, 8)}…${demoAccount.address.slice(-6)}`
+                              : "Instant Testnet USDC pocket"}
+                          </div>
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        {demoAccount && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              startDemoMutation.mutate(true);
+                              setWalletMenuOpen(false);
+                            }}
+                            disabled={startDemoMutation.isPending}
+                            title="Mint a fresh Testnet Demo Pocket"
+                            className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                          >
+                            <RefreshCw
+                              className={`h-3.5 w-3.5 ${startDemoMutation.isPending ? "animate-spin" : ""}`}
+                            />
+                          </button>
+                        )}
+                        {activeWalletMode === "demo" && demoAccount && (
+                          <Check className="h-4 w-4 text-emerald-400" />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 3. Ledger Hardware Wallet */}
+                    <div
+                      className={`flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
+                        activeWalletMode === "ledger" && ledgerSigner
+                          ? "bg-sky-500/10 ring-1 ring-sky-400/30"
+                          : "hover:bg-slate-800/80"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (ledgerSigner) {
+                            setActiveWalletMode("ledger");
+                            if (ledgerStatus) setBalanceUsdc(ledgerStatus.balanceUsdc);
+                          } else {
+                            setShowLedgerConsole(true);
+                          }
+                          setWalletMenuOpen(false);
+                        }}
+                        className="flex flex-1 cursor-pointer items-center gap-2.5 text-left"
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+                          <Cpu className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-100">Ledger Nano S</div>
+                          <div className="truncate font-mono text-[10px] text-slate-400">
+                            {ledgerSigner
+                              ? `${ledgerSigner.address.slice(0, 8)}…${ledgerSigner.address.slice(-6)} · $${Number(ledgerStatus?.balanceUsdc ?? 0).toFixed(2)}`
+                              : "Connect via USB WebHID"}
+                          </div>
+                        </div>
+                      </button>
+                      {activeWalletMode === "ledger" && ledgerSigner && (
+                        <Check className="h-4 w-4 text-sky-400" />
+                      )}
+                    </div>
+
+                    {/* 4. AI Agent Budget Vault */}
+                    <div
+                      className={`flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
+                        activeWalletMode === "agent" && agentSession
+                          ? "bg-violet-500/10 ring-1 ring-violet-400/30"
+                          : "hover:bg-slate-800/80"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (agentSession && agentPolicy) {
+                            setActiveWalletMode("agent");
+                            setBalanceUsdc(agentPolicy.remainingUsdc);
+                          } else {
+                            setShowLedgerConsole(true);
+                          }
+                          setWalletMenuOpen(false);
+                        }}
+                        className="flex flex-1 cursor-pointer items-center gap-2.5 text-left"
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-300">
+                          <Bot className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-100">AI Agent Vault</div>
+                          <div className="truncate font-mono text-[10px] text-slate-400">
+                            {agentSession && agentPolicy
+                              ? `Remaining $${Number(agentPolicy.remainingUsdc).toFixed(2)} USDC`
+                              : "Set up bounded spending cap"}
+                          </div>
+                        </div>
+                      </button>
+                      {activeWalletMode === "agent" && agentSession && (
+                        <Check className="h-4 w-4 text-violet-300" />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-2 border-t border-slate-800 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowLedgerConsole((v) => !v);
+                        setWalletMenuOpen(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-sky-200"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Cpu className="h-3.5 w-3.5 text-sky-400" />
+                        {showLedgerConsole
+                          ? "Hide Ledger & Vault Console"
+                          : "Manage Ledger & Agent Vault"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Subtle Dev Mode Toggle */}
             <button
               type="button"
-              onClick={() => setShowLedgerConsole((v) => !v)}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                ledgerSigner || activeWalletMode === "agent"
-                  ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
-                  : "border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-400/50 hover:text-sky-200"
+              onClick={() => setDevMode((v) => !v)}
+              title="Toggle Developer Mode (Soroban Splitter & Live HTTP 402 Trace)"
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
+                devMode
+                  ? "border-violet-400/50 bg-violet-500/15 text-violet-200"
+                  : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
               }`}
             >
-              <Cpu className="h-4 w-4 text-sky-400" />
-              {activeWalletMode === "agent" && agentPolicy
-                ? `Agent Vault (${agentPolicy.remainingUsdc} USDC)`
-                : ledgerSigner
-                  ? `Ledger (${ledgerStatus?.balanceUsdc ?? "0.00"} USDC)`
-                  : "Ledger & Vault"}
+              <Terminal className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Dev</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setShowStudio((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
-            >
-              <PlusCircle className="h-4 w-4 text-amber-400" />
-              {showStudio ? "Close Studio" : "Publish Content"}
-            </button>
-
-            {passkeyWallet && activeWalletMode === "passkey" ? (
-              <div className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2 text-sm">
-                <Fingerprint className="h-4 w-4 text-amber-300" />
-                <a
-                  href={passkeyWallet.explorerUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={`Soroban Passkey Smart Account ${passkeyWallet.contractId}`}
-                  className="font-mono text-xs text-amber-100 underline decoration-amber-400/50 hover:text-amber-300"
-                >
-                  Passkey {passkeyWallet.contractId.slice(0, 6)}…
-                  {passkeyWallet.contractId.slice(-4)}
-                </a>
-                <span className="rounded-md bg-amber-400/20 px-2 py-0.5 font-mono font-semibold text-amber-200">
-                  {balanceUsdc} USDC
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (demoAccount) {
-                      setActiveWalletMode("demo");
-                      void fetchDemoBalance(demoAccount.address).then((bal) => setBalanceUsdc(bal));
-                    } else {
-                      startDemoMutation.mutate(false);
-                    }
-                  }}
-                  disabled={startDemoMutation.isPending}
-                  title="Switch to persisted 0-XLM Demo Wallet (keeps your Passkey saved!)"
-                  className="ml-1 cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-                >
-                  Demo
-                </button>
-              </div>
-            ) : demoAccount ? (
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-sm">
-                  <Wallet className="h-4 w-4 text-emerald-400" />
-                  <span className="font-mono text-xs text-slate-300">
-                    {demoAccount.address.slice(0, 6)}…{demoAccount.address.slice(-6)}
-                  </span>
-                  <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono font-semibold text-emerald-300">
-                    {balanceUsdc} USDC
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => startDemoMutation.mutate(true)}
-                    disabled={startDemoMutation.isPending}
-                    title="Mint a brand-new 0-XLM Testnet demo wallet"
-                    className="ml-1 cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${startDemoMutation.isPending ? "animate-spin" : ""}`}
-                    />
-                  </button>
-                </div>
-                {passkeySupported && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (passkeyWallet) {
-                        setActiveWalletMode("passkey");
-                        void fetchDemoBalance(passkeyWallet.contractId).then((bal) =>
-                          setBalanceUsdc(bal),
-                        );
-                      } else {
-                        startPasskeyMutation.mutate();
-                      }
-                    }}
-                    disabled={startPasskeyMutation.isPending}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
-                  >
-                    <Fingerprint className="h-4 w-4" />
-                    {startPasskeyMutation.isPending
-                      ? "Deploying Passkey…"
-                      : passkeyWallet
-                        ? "Passkey"
-                        : "Use Passkey"}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                {passkeySupported && (
-                  <button
-                    type="button"
-                    onClick={() => startPasskeyMutation.mutate()}
-                    disabled={startPasskeyMutation.isPending}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
-                  >
-                    <Fingerprint className="h-4 w-4" />
-                    {startPasskeyMutation.isPending
-                      ? "Deploying Passkey Smart Account…"
-                      : "Create Passkey Wallet"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => startDemoMutation.mutate(false)}
-                  disabled={startDemoMutation.isPending}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-60"
-                >
-                  <Sparkles className="h-4 w-4 text-emerald-400" />
-                  {startDemoMutation.isPending ? "Connecting…" : "Demo Wallet"}
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </header>
@@ -861,55 +1141,65 @@ export function App() {
                   bounded on-chain Soroban BudgetVault for autonomous AI agents.
                 </p>
               </div>
-              {!ledgerSigner ? (
-                <button
-                  type="button"
-                  onClick={() => connectLedgerMutation.mutate()}
-                  disabled={connectLedgerMutation.isPending || !isWebHidSupported()}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300 disabled:opacity-50"
-                >
-                  <Cpu className="h-4 w-4" />
-                  {connectLedgerMutation.isPending
-                    ? "Connecting Ledger…"
-                    : isWebHidSupported()
-                      ? "Connect Ledger (WebHID)"
-                      : "Use Chrome/Edge for WebHID"}
-                </button>
-              ) : (
-                <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
+                {!ledgerSigner ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveWalletMode("ledger");
-                      if (ledgerStatus) setBalanceUsdc(ledgerStatus.balanceUsdc);
-                    }}
-                    className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      activeWalletMode === "ledger"
-                        ? "bg-sky-400 text-slate-950"
-                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                    }`}
+                    onClick={() => connectLedgerMutation.mutate()}
+                    disabled={connectLedgerMutation.isPending || !isWebHidSupported()}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300 disabled:opacity-50"
                   >
-                    Pay Directly with Ledger
+                    <Cpu className="h-4 w-4" />
+                    {connectLedgerMutation.isPending
+                      ? "Connecting Ledger…"
+                      : isWebHidSupported()
+                        ? "Connect Ledger (WebHID)"
+                        : "Use Chrome/Edge for WebHID"}
                   </button>
-                  {agentSession && agentPolicy && (
+                ) : (
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveWalletMode("agent");
-                        setBalanceUsdc(agentPolicy.remainingUsdc);
+                        setActiveWalletMode("ledger");
+                        if (ledgerStatus) setBalanceUsdc(ledgerStatus.balanceUsdc);
                       }}
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                        activeWalletMode === "agent"
-                          ? "bg-violet-400 text-slate-950"
+                      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        activeWalletMode === "ledger"
+                          ? "bg-sky-400 text-slate-950"
                           : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                       }`}
                     >
-                      <Bot className="h-3.5 w-3.5" />
-                      Pay as AI Agent
+                      Pay Directly with Ledger
                     </button>
-                  )}
-                </div>
-              )}
+                    {agentSession && agentPolicy && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveWalletMode("agent");
+                          setBalanceUsdc(agentPolicy.remainingUsdc);
+                        }}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          activeWalletMode === "agent"
+                            ? "bg-violet-400 text-slate-950"
+                            : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        <Bot className="h-3.5 w-3.5" />
+                        Pay as AI Agent
+                      </button>
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowLedgerConsole(false)}
+                  aria-label="Close Ledger & Vault console"
+                  className="cursor-pointer rounded-lg border border-slate-800 p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {ledgerSigner && ledgerStatus && (
@@ -1022,342 +1312,6 @@ export function App() {
           </section>
         )}
 
-        <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 to-slate-950 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="max-w-2xl space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/20">
-                Milestone 1 • Stellar Testnet Sandbox
-              </span>
-              <h2 className="text-2xl font-bold tracking-tight">
-                Instant 5-second unlocks for humans &amp; AI agents — zero card fees, zero
-                gatekeepers.
-              </h2>
-              <p className="text-sm text-slate-400">
-                Click <strong className="text-slate-200">Try Live Demo</strong> to mint an isolated
-                Testnet wallet with 5.00 USDC, then unlock any item below to watch the real{" "}
-                <code className="rounded bg-slate-800 px-1.5 py-0.5 text-amber-300">
-                  402 PAYMENT-REQUIRED
-                </code>{" "}
-                → Ed25519 signature → Autograph stamping loop.
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <div className="text-slate-400">Gas Fees</div>
-                <div className="mt-1 font-semibold text-emerald-400">$0 (Sponsored)</div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <div className="text-slate-400">Network</div>
-                <div className="mt-1 font-semibold text-sky-400">Stellar Testnet</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {showStudio && (
-          <section className="rounded-2xl border border-amber-400/30 bg-slate-900/80 p-6">
-            <h3 className="mb-1 text-base font-semibold text-amber-300">
-              Creator Studio — Publish New Paywalled Asset (Persisted in PostgreSQL)
-            </h3>
-            <p className="mb-4 text-xs text-slate-400">
-              Upload any PNG/JPEG photo (auto-watermarked preview + 64-bit perceptual Autograph on
-              purchase) or Markdown recipe/essay, set Fixed or Dutch-auction pricing, and start
-              selling on Stellar Testnet immediately.
-            </p>
-            <form onSubmit={handlePublishSubmit} className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-1">
-                <label htmlFor="studio-title" className="text-xs font-medium text-slate-300">
-                  Title
-                </label>
-                <input
-                  id="studio-title"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Midnight Tokyo Street Photo (RAW)"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="studio-creator" className="text-xs font-medium text-slate-300">
-                  Creator Name
-                </label>
-                <input
-                  id="studio-creator"
-                  value={creatorName}
-                  onChange={(e) => setCreatorName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
-                />
-              </div>
-
-              <div className="space-y-1 md:col-span-2">
-                <label htmlFor="studio-summary" className="text-xs font-medium text-slate-300">
-                  Public Summary
-                </label>
-                <input
-                  id="studio-summary"
-                  required
-                  value={summary}
-                  onChange={(e) => setSummary(e.target.value)}
-                  placeholder="What buyers see before paying the HTTP 402 challenge…"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 md:col-span-2">
-                <div className="space-y-1">
-                  <label htmlFor="studio-kind" className="text-xs font-medium text-slate-300">
-                    Media Type
-                  </label>
-                  <select
-                    id="studio-kind"
-                    value={kind}
-                    onChange={(e) =>
-                      setKind(
-                        e.target.value as
-                          | "photo"
-                          | "video"
-                          | "audio"
-                          | "recipe"
-                          | "essay"
-                          | "dataset",
-                      )
-                    }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
-                  >
-                    <option value="photo">Photo (PNG/JPEG • DCT)</option>
-                    <option value="video">Video (MP4/MOV • 64-bit A/B)</option>
-                    <option value="audio">Audio (WAV/MP3 • FFT)</option>
-                    <option value="recipe">Recipe (Markdown)</option>
-                    <option value="essay">Essay / Story</option>
-                    <option value="dataset">JSON Dataset</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="studio-access" className="text-xs font-medium text-slate-300">
-                    Access Mode
-                  </label>
-                  <select
-                    id="studio-access"
-                    value={accessMode}
-                    onChange={(e) =>
-                      setAccessMode(e.target.value as "unlock_once" | "pay_per_call")
-                    }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
-                  >
-                    <option value="unlock_once">Unlock Once (Keep Forever)</option>
-                    <option value="pay_per_call">Pay-Per-Call (API)</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="studio-pricing" className="text-xs font-medium text-slate-300">
-                    Pricing Model
-                  </label>
-                  <select
-                    id="studio-pricing"
-                    value={pricingType}
-                    onChange={(e) =>
-                      setPricingType(
-                        e.target.value as "fixed" | "dutch" | "pwyw" | "english_auction",
-                      )
-                    }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
-                  >
-                    <option value="fixed">Fixed Price (USDC)</option>
-                    <option value="pwyw">Pay-What-You-Want (Min + Tip)</option>
-                    <option value="dutch">Dutch Auction (Decaying)</option>
-                    <option value="english_auction">Exclusive English Auction (1-of-1)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div
-                className={`grid gap-2 md:col-span-2 ${
-                  pricingType === "dutch" ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"
-                }`}
-              >
-                <div className="space-y-1">
-                  <label htmlFor="studio-price" className="text-xs font-medium text-slate-300">
-                    {pricingType === "dutch"
-                      ? "Start Price (USDC)"
-                      : pricingType === "english_auction"
-                        ? "Reserve Price (USDC)"
-                        : pricingType === "pwyw"
-                          ? "Minimum Price (USDC)"
-                          : "Price (USDC)"}
-                  </label>
-                  <input
-                    id="studio-price"
-                    required
-                    value={priceUsdc}
-                    onChange={(e) => setPriceUsdc(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                  />
-                </div>
-                {pricingType === "pwyw" && (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="studio-suggested"
-                      className="text-xs font-medium text-slate-300"
-                    >
-                      Suggested Total (USDC)
-                    </label>
-                    <input
-                      id="studio-suggested"
-                      required
-                      value={suggestedPriceUsdc}
-                      onChange={(e) => setSuggestedPriceUsdc(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                    />
-                  </div>
-                )}
-                {pricingType === "english_auction" && (
-                  <>
-                    <div className="space-y-1">
-                      <label htmlFor="studio-inc" className="text-xs font-medium text-slate-300">
-                        Min Bid Increment (USDC)
-                      </label>
-                      <input
-                        id="studio-inc"
-                        required
-                        value={auctionMinIncrement}
-                        onChange={(e) => setAuctionMinIncrement(e.target.value)}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="studio-dur" className="text-xs font-medium text-slate-300">
-                        Auction Duration
-                      </label>
-                      <select
-                        id="studio-dur"
-                        value={auctionDurationSec}
-                        onChange={(e) => setAuctionDurationSec(e.target.value)}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
-                      >
-                        <option value="60">60 seconds (Live Demo)</option>
-                        <option value="300">5 minutes</option>
-                        <option value="3600">1 hour</option>
-                        <option value="86400">24 hours</option>
-                      </select>
-                    </div>
-                  </>
-                )}
-                {pricingType === "dutch" && (
-                  <>
-                    <div className="space-y-1">
-                      <label htmlFor="studio-floor" className="text-xs font-medium text-slate-300">
-                        Floor Price (USDC)
-                      </label>
-                      <input
-                        id="studio-floor"
-                        required
-                        value={floorPriceUsdc}
-                        onChange={(e) => setFloorPriceUsdc(e.target.value)}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="studio-drop" className="text-xs font-medium text-slate-300">
-                        Drop Amount (USDC)
-                      </label>
-                      <input
-                        id="studio-drop"
-                        required
-                        value={dropPerHourUsdc}
-                        onChange={(e) => setDropPerHourUsdc(e.target.value)}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="studio-interval"
-                        className="text-xs font-medium text-slate-300"
-                      >
-                        Drop Every
-                      </label>
-                      <select
-                        id="studio-interval"
-                        value={dutchIntervalSec}
-                        onChange={(e) => setDutchIntervalSec(e.target.value)}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
-                      >
-                        <option value="10">10 seconds (Live Demo)</option>
-                        <option value="60">1 minute</option>
-                        <option value="900">15 minutes</option>
-                        <option value="3600">1 hour</option>
-                        <option value="86400">24 hours</option>
-                      </select>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {kind === "photo" || kind === "video" || kind === "audio" ? (
-                <div className="space-y-1 md:col-span-2">
-                  <label htmlFor="studio-file" className="text-xs font-medium text-slate-300">
-                    {kind === "video"
-                      ? "Master Video File (MP4 / MOV / WebM — pre-segmented into 64 A/B pairs)"
-                      : kind === "audio"
-                        ? "Master Audio File (WAV / MP3 / M4A — 64-bit FFT watermark)"
-                        : "Master Image File (PNG / JPEG)"}
-                  </label>
-                  <input
-                    id="studio-file"
-                    type="file"
-                    required
-                    accept={
-                      kind === "video"
-                        ? "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                        : kind === "audio"
-                          ? "audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.wav,.mp3,.m4a"
-                          : "image/png,image/jpeg"
-                    }
-                    onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"
-                  />
-                </div>
-              ) : (
-                <div className="space-y-1 md:col-span-2">
-                  <label htmlFor="studio-content" className="text-xs font-medium text-slate-300">
-                    Paywalled Content Body
-                  </label>
-                  <textarea
-                    id="studio-content"
-                    required
-                    rows={4}
-                    value={contentText}
-                    onChange={(e) => setContentText(e.target.value)}
-                    placeholder="Paste your full secret recipe, essay, or JSON payload…"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                  />
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 md:col-span-2">
-                <button
-                  type="button"
-                  onClick={() => setShowStudio(false)}
-                  className="cursor-pointer rounded-xl border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:bg-slate-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={publishMutation.isPending}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
-                >
-                  {publishMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {publishMutation.isPending ? "Publishing…" : "Publish Paywalled Item"}
-                </button>
-              </div>
-            </form>
-          </section>
-        )}
-
         {errorBanner && (
           <div
             role="alert"
@@ -1367,582 +1321,998 @@ export function App() {
           </div>
         )}
 
-        <section className="grid gap-6 md:grid-cols-3">
-          {catalogQuery.data?.map((item) => {
-            const unlocked = unlockedMap[item.slug];
-            const isAutoLoadingOwned =
-              item.accessMode === "unlock_once" && Boolean(entitlements[item.slug]) && !unlocked;
-            const livePriceUsdc =
-              item.pricing.type === "dutch"
-                ? calculateCurrentPriceUsdc(item.pricing, new Date(nowMs))
-                : item.currentPriceUsdc;
-            let dutchNote: string | null = null;
-            if (item.pricing.type === "dutch" && !unlocked) {
-              const atFloor = Number(livePriceUsdc) <= Number(item.pricing.floorPriceUsdc);
-              if (atFloor) {
-                dutchNote = `Dutch Auction • At floor (${item.pricing.floorPriceUsdc} USDC)`;
-              } else {
-                const intervalSec = item.pricing.intervalSeconds ?? 3600;
-                const elapsedSec = Math.max(
-                  0,
-                  Math.floor((nowMs - new Date(item.pricing.startedAtIso).getTime()) / 1000),
-                );
-                const remSec = intervalSec - (elapsedSec % intervalSec);
-                const remLabel =
-                  remSec >= 3600
-                    ? `${Math.ceil(remSec / 60)}m`
-                    : remSec >= 60
-                      ? `${Math.floor(remSec / 60)}m ${remSec % 60}s`
-                      : `${remSec}s`;
-                dutchNote = `Dutch Auction • -$${item.pricing.dropPerHourUsdc} in ${remLabel} (floor $${item.pricing.floorPriceUsdc})`;
-              }
-            }
-            const previewImage =
-              typeof item.previewPayload.previewDataUri === "string"
-                ? item.previewPayload.previewDataUri
-                : null;
-            const teaser =
-              typeof item.previewPayload.teaser === "string" ? item.previewPayload.teaser : null;
+        {activeTab === "discover" && (
+          <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 to-slate-950 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="max-w-2xl space-y-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/20">
+                  Milestone 1 • Stellar Testnet Sandbox
+                </span>
+                <h2 className="text-2xl font-bold tracking-tight">
+                  Instant 5-second unlocks for humans &amp; AI agents — zero card fees, zero
+                  gatekeepers.
+                </h2>
+                <p className="text-sm text-slate-400">
+                  Click <strong className="text-slate-200">Try Live Demo</strong> to mint an
+                  isolated Testnet wallet with 5.00 USDC, then unlock any item below to watch the
+                  real{" "}
+                  <code className="rounded bg-slate-800 px-1.5 py-0.5 text-amber-300">
+                    402 PAYMENT-REQUIRED
+                  </code>{" "}
+                  → Ed25519 signature → Autograph stamping loop.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-slate-400">Gas Fees</div>
+                  <div className="mt-1 font-semibold text-emerald-400">$0 (Sponsored)</div>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-slate-400">Network</div>
+                  <div className="mt-1 font-semibold text-sky-400">Stellar Testnet</div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
-            return (
-              <article
-                key={item.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-slate-700"
+        {activeTab === "studio" && (
+          <div className="grid gap-6 lg:grid-cols-[220px_1fr] items-start">
+            <aside className="rounded-2xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
+              <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Creator Studio
+              </div>
+              <button
+                type="button"
+                onClick={() => setStudioSection("publish")}
+                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  studioSection === "publish"
+                    ? "bg-amber-400/15 text-amber-200 ring-1 ring-amber-400/30"
+                    : "text-slate-300 hover:bg-slate-800/70 hover:text-slate-100"
+                }`}
               >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-1 text-xs font-medium capitalize text-slate-300">
-                      <KindIcon kind={item.kind} />
-                      {item.kind}
-                    </span>
-                    <span className="font-mono text-sm font-semibold text-amber-300">
-                      {livePriceUsdc} USDC
-                    </span>
-                  </div>
-                  {dutchNote && (
-                    <div className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 font-mono text-[11px] text-amber-200">
-                      {dutchNote}
+                <PlusCircle className="h-4 w-4 text-amber-400" />
+                Publish Content
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudioSection("verify")}
+                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  studioSection === "verify"
+                    ? "bg-sky-500/15 text-sky-200 ring-1 ring-sky-400/30"
+                    : "text-slate-300 hover:bg-slate-800/70 hover:text-slate-100"
+                }`}
+              >
+                <SearchCheck className="h-4 w-4 text-sky-400" />
+                Verify Leak
+              </button>
+            </aside>
+
+            <div>
+              {studioSection === "publish" ? (
+                <section className="rounded-2xl border border-amber-400/30 bg-slate-900/80 p-6">
+                  <h3 className="mb-1 text-base font-semibold text-amber-300">
+                    Creator Studio — Publish New Paywalled Asset (Persisted in PostgreSQL)
+                  </h3>
+                  <p className="mb-4 text-xs text-slate-400">
+                    Upload any PNG/JPEG photo (auto-watermarked preview + 64-bit perceptual
+                    Autograph on purchase) or Markdown recipe/essay, set Fixed or Dutch-auction
+                    pricing, and start selling on Stellar Testnet immediately.
+                  </p>
+                  <form onSubmit={handlePublishSubmit} className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="studio-title" className="text-xs font-medium text-slate-300">
+                        Title
+                      </label>
+                      <input
+                        id="studio-title"
+                        required
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder="e.g. Midnight Tokyo Street Photo (RAW)"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+                      />
                     </div>
-                  )}
 
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-100">{item.title}</h3>
-                    <p className="mt-0.5 text-xs text-slate-400">by {item.creatorName}</p>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-slate-300">{item.summary}</p>
-
-                  {isAutoLoadingOwned && (
-                    <div className="flex h-44 items-center justify-center gap-2 rounded-xl border border-emerald-500/20 bg-slate-950/70 text-xs text-emerald-300">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Loading your verified copy…
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="studio-creator"
+                        className="text-xs font-medium text-slate-300"
+                      >
+                        Creator Name
+                      </label>
+                      <input
+                        id="studio-creator"
+                        value={creatorName}
+                        onChange={(e) => setCreatorName(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+                      />
                     </div>
-                  )}
 
-                  {previewImage && !unlocked && !isAutoLoadingOwned && (
-                    <img
-                      src={previewImage}
-                      alt={item.title}
-                      className="w-full rounded-xl border border-slate-800 object-cover"
-                    />
-                  )}
+                    <div className="space-y-1 md:col-span-2">
+                      <label
+                        htmlFor="studio-summary"
+                        className="text-xs font-medium text-slate-300"
+                      >
+                        Public Summary
+                      </label>
+                      <input
+                        id="studio-summary"
+                        required
+                        value={summary}
+                        onChange={(e) => setSummary(e.target.value)}
+                        placeholder="What buyers see before paying the HTTP 402 challenge…"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+                      />
+                    </div>
 
-                  {teaser && !unlocked && !isAutoLoadingOwned && (
-                    <blockquote className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs italic text-slate-400">
-                      “{teaser}”
-                    </blockquote>
-                  )}
-
-                  {item.kind === "dataset" && !unlocked && !isAutoLoadingOwned && (
-                    <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-emerald-300/80">
-                      {JSON.stringify(item.previewPayload.sampleSchema, null, 2)}
-                    </pre>
-                  )}
-
-                  {unlocked && (
-                    <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                        <CheckCircle2 className="h-4 w-4" />
-                        {unlocked.reusedEntitlement
-                          ? "Purchase Verified"
-                          : "Unlocked & Autographed!"}
+                    <div className="grid grid-cols-3 gap-2 md:col-span-2">
+                      <div className="space-y-1">
+                        <label htmlFor="studio-kind" className="text-xs font-medium text-slate-300">
+                          Media Type
+                        </label>
+                        <select
+                          id="studio-kind"
+                          value={kind}
+                          onChange={(e) =>
+                            setKind(
+                              e.target.value as
+                                | "photo"
+                                | "video"
+                                | "audio"
+                                | "recipe"
+                                | "essay"
+                                | "dataset",
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                        >
+                          <option value="photo">Photo (PNG/JPEG • DCT)</option>
+                          <option value="video">Video (MP4/MOV • 64-bit A/B)</option>
+                          <option value="audio">Audio (WAV/MP3 • FFT)</option>
+                          <option value="recipe">Recipe (Markdown)</option>
+                          <option value="essay">Essay / Story</option>
+                          <option value="dataset">JSON Dataset</option>
+                        </select>
                       </div>
 
-                      {item.kind === "photo" ? (
-                        <img
-                          src={
-                            unlocked.content.startsWith("data:")
-                              ? unlocked.content
-                              : `data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`
-                          }
-                          alt={item.title}
-                          className="w-full rounded-lg border border-emerald-500/20"
-                        />
-                      ) : item.kind === "video" ? (
-                        <video
-                          src={unlocked.content}
-                          controls
-                          playsInline
-                          className="w-full rounded-lg border border-emerald-500/20 bg-black"
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="studio-access"
+                          className="text-xs font-medium text-slate-300"
                         >
-                          <track kind="captions" />
-                        </video>
-                      ) : item.kind === "audio" ? (
-                        <audio src={unlocked.content} controls className="w-full">
-                          <track kind="captions" />
-                        </audio>
-                      ) : (
-                        <pre className="max-h-44 overflow-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 whitespace-pre-wrap">
-                          {unlocked.content}
-                        </pre>
+                          Access Mode
+                        </label>
+                        <select
+                          id="studio-access"
+                          value={accessMode}
+                          onChange={(e) =>
+                            setAccessMode(e.target.value as "unlock_once" | "pay_per_call")
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                        >
+                          <option value="unlock_once">Unlock Once (Keep Forever)</option>
+                          <option value="pay_per_call">Pay-Per-Call (API)</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="studio-pricing"
+                          className="text-xs font-medium text-slate-300"
+                        >
+                          Pricing Model
+                        </label>
+                        <select
+                          id="studio-pricing"
+                          value={pricingType}
+                          onChange={(e) =>
+                            setPricingType(
+                              e.target.value as "fixed" | "dutch" | "pwyw" | "english_auction",
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                        >
+                          <option value="fixed">Fixed Price (USDC)</option>
+                          <option value="pwyw">Pay-What-You-Want (Min + Tip)</option>
+                          <option value="dutch">Dutch Auction (Decaying)</option>
+                          <option value="english_auction">
+                            Exclusive English Auction (1-of-1)
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`grid gap-2 md:col-span-2 ${
+                        pricingType === "dutch" ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="studio-price"
+                          className="text-xs font-medium text-slate-300"
+                        >
+                          {pricingType === "dutch"
+                            ? "Start Price (USDC)"
+                            : pricingType === "english_auction"
+                              ? "Reserve Price (USDC)"
+                              : pricingType === "pwyw"
+                                ? "Minimum Price (USDC)"
+                                : "Price (USDC)"}
+                        </label>
+                        <input
+                          id="studio-price"
+                          required
+                          value={priceUsdc}
+                          onChange={(e) => setPriceUsdc(e.target.value)}
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                        />
+                      </div>
+                      {pricingType === "pwyw" && (
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="studio-suggested"
+                            className="text-xs font-medium text-slate-300"
+                          >
+                            Suggested Total (USDC)
+                          </label>
+                          <input
+                            id="studio-suggested"
+                            required
+                            value={suggestedPriceUsdc}
+                            onChange={(e) => setSuggestedPriceUsdc(e.target.value)}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                          />
+                        </div>
+                      )}
+                      {pricingType === "english_auction" && (
+                        <>
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="studio-inc"
+                              className="text-xs font-medium text-slate-300"
+                            >
+                              Min Bid Increment (USDC)
+                            </label>
+                            <input
+                              id="studio-inc"
+                              required
+                              value={auctionMinIncrement}
+                              onChange={(e) => setAuctionMinIncrement(e.target.value)}
+                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="studio-dur"
+                              className="text-xs font-medium text-slate-300"
+                            >
+                              Auction Duration
+                            </label>
+                            <select
+                              id="studio-dur"
+                              value={auctionDurationSec}
+                              onChange={(e) => setAuctionDurationSec(e.target.value)}
+                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                            >
+                              <option value="60">60 seconds (Live Demo)</option>
+                              <option value="300">5 minutes</option>
+                              <option value="3600">1 hour</option>
+                              <option value="86400">24 hours</option>
+                            </select>
+                          </div>
+                        </>
+                      )}
+                      {pricingType === "dutch" && (
+                        <>
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="studio-floor"
+                              className="text-xs font-medium text-slate-300"
+                            >
+                              Floor Price (USDC)
+                            </label>
+                            <input
+                              id="studio-floor"
+                              required
+                              value={floorPriceUsdc}
+                              onChange={(e) => setFloorPriceUsdc(e.target.value)}
+                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="studio-drop"
+                              className="text-xs font-medium text-slate-300"
+                            >
+                              Drop Amount (USDC)
+                            </label>
+                            <input
+                              id="studio-drop"
+                              required
+                              value={dropPerHourUsdc}
+                              onChange={(e) => setDropPerHourUsdc(e.target.value)}
+                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="studio-interval"
+                              className="text-xs font-medium text-slate-300"
+                            >
+                              Drop Every
+                            </label>
+                            <select
+                              id="studio-interval"
+                              value={dutchIntervalSec}
+                              onChange={(e) => setDutchIntervalSec(e.target.value)}
+                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                            >
+                              <option value="10">10 seconds (Live Demo)</option>
+                              <option value="60">1 minute</option>
+                              <option value="900">15 minutes</option>
+                              <option value="3600">1 hour</option>
+                              <option value="86400">24 hours</option>
+                            </select>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {kind === "photo" || kind === "video" || kind === "audio" ? (
+                      <div className="space-y-1 md:col-span-2">
+                        <label htmlFor="studio-file" className="text-xs font-medium text-slate-300">
+                          {kind === "video"
+                            ? "Master Video File (MP4 / MOV / WebM — pre-segmented into 64 A/B pairs)"
+                            : kind === "audio"
+                              ? "Master Audio File (WAV / MP3 / M4A — 64-bit FFT watermark)"
+                              : "Master Image File (PNG / JPEG)"}
+                        </label>
+                        <input
+                          id="studio-file"
+                          type="file"
+                          required
+                          accept={
+                            kind === "video"
+                              ? "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                              : kind === "audio"
+                                ? "audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.wav,.mp3,.m4a"
+                                : "image/png,image/jpeg"
+                          }
+                          onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-1 md:col-span-2">
+                        <label
+                          htmlFor="studio-content"
+                          className="text-xs font-medium text-slate-300"
+                        >
+                          Paywalled Content Body
+                        </label>
+                        <textarea
+                          id="studio-content"
+                          required
+                          rows={4}
+                          value={contentText}
+                          onChange={(e) => setContentText(e.target.value)}
+                          placeholder="Paste your full secret recipe, essay, or JSON payload…"
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex justify-end gap-2 md:col-span-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("discover")}
+                        className="cursor-pointer rounded-xl border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={publishMutation.isPending}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
+                      >
+                        {publishMutation.isPending && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        )}
+                        {publishMutation.isPending ? "Publishing…" : "Publish Paywalled Item"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              ) : (
+                <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                      <SearchCheck className="h-4 w-4 text-sky-400" />
+                      Forensic Autograph Leak Verifier (“Who Dun It?”)
+                    </h3>
+                    <span className="text-xs text-slate-400">
+                      Survives EXIF stripping &amp; JPEG re-compression
+                    </span>
+                  </div>
+
+                  <p className="mb-4 text-xs text-slate-400">
+                    Drop any unlocked Photo (PNG/JPEG), Video (MP4/MOV/WebM), or Audio (WAV/MP3/M4A)
+                    — even after re-exporting or stripping metadata — to extract the hidden 64-bit
+                    watermark and trace it back to the buyer&apos;s Stellar transaction.
+                  </p>
+
+                  <label
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const file = e.dataTransfer.files[0];
+                      if (file) verifyMutation.mutate(file);
+                    }}
+                    className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/70 px-6 py-7 text-center transition hover:border-sky-400/60 hover:bg-slate-950"
+                  >
+                    {verifyMutation.isPending ? (
+                      <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
+                    ) : (
+                      <Upload className="h-6 w-6 text-slate-400" />
+                    )}
+                    <span className="text-xs font-medium text-slate-200">
+                      {verifyMutation.isPending
+                        ? "Running forensic watermark extraction (DCT / FFT / 64-bit A/B)…"
+                        : "Drop a Photo (PNG/JPEG), Video (MP4/MOV), or Audio (WAV/MP3) to trace the buyer"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.mp4,.mov,.webm,.wav,.mp3,.m4a"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) verifyMutation.mutate(file);
+                      }}
+                    />
+                  </label>
+
+                  {verifyResult && (
+                    <div
+                      className={`mt-4 rounded-xl border p-4 font-mono text-xs ${
+                        verifyResult.detected
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
+                          : "border-slate-700 bg-slate-950 text-slate-300"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">
+                          {verifyResult.detected
+                            ? `AUTOGRAPH DETECTED (${(verifyResult.mediaType ?? "image").toUpperCase()}) • ID: ${verifyResult.autographId}`
+                            : "No valid ink402 perceptual autograph detected"}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Confidence: {(verifyResult.confidence * 100).toFixed(1)}% •{" "}
+                          {verifyResult.mediaType === "video"
+                            ? `${verifyResult.blocksSampled} A/B segments`
+                            : `CRC-16: ${verifyResult.crcValid ? "VALID" : "FAIL"} • ${verifyResult.blocksSampled} blocks`}
+                        </span>
+                      </div>
+                      {verifyResult.variantSequence && (
+                        <div className="mt-2 truncate text-[10px] text-violet-300">
+                          64-bit A/B Sequence: {verifyResult.variantSequence}
+                        </div>
                       )}
 
-                      {unlocked.autograph && (
-                        <div className="space-y-1 rounded-lg bg-slate-950/80 p-2 font-mono text-[10px] text-slate-400">
-                          <div className="flex items-center justify-between gap-2 text-amber-300">
-                            <span className="flex items-center gap-1">
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                              Autograph: {unlocked.autograph.autographId.slice(0, 14)}…
+                      {verifyResult.matchedPurchase && (
+                        <div className="mt-3 space-y-1 border-t border-emerald-500/20 pt-3 text-[11px]">
+                          <div>
+                            <span className="text-slate-400">Item:</span>{" "}
+                            {verifyResult.matchedPurchase.itemSlug}
+                          </div>
+                          <div className="truncate">
+                            <span className="text-slate-400">Buyer (Leaker) Address:</span>{" "}
+                            <span className="text-amber-300">
+                              {verifyResult.matchedPurchase.buyerAddress}
                             </span>
-                            {unlocked.receipt?.explorerUrl && (
-                              <a
-                                href={unlocked.receipt.explorerUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
-                              >
-                                Stellar Expert
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            )}
                           </div>
                           <div className="truncate">
-                            Orig SHA-256: {unlocked.autograph.originalSha256}
+                            <span className="text-slate-400">Stellar Tx Hash:</span>{" "}
+                            {verifyResult.matchedPurchase.txHash}
                           </div>
-                          <div className="truncate">
-                            Copy SHA-256: {unlocked.autograph.autographedSha256}
-                          </div>
-                          {unlocked.receipt?.split && (
-                            <div className="flex items-center justify-between gap-2 pt-1 text-violet-300 border-t border-slate-800/80">
-                              <span className="truncate">
-                                Split: {unlocked.receipt.split.creatorAmountUsdc} creator
-                                {Number(unlocked.receipt.split.tipUsdc) > 0
-                                  ? ` (incl. ${unlocked.receipt.split.tipUsdc} tip, 0% fee)`
-                                  : ""}{" "}
-                                + {unlocked.receipt.split.feeAmountUsdc} treasury (
-                                {(unlocked.receipt.split.feeBps / 100).toFixed(1)}%)
-                              </span>
-                              <a
-                                href={unlocked.receipt.split.splitterExplorerUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex shrink-0 items-center gap-1 text-violet-300 underline hover:text-violet-200"
-                              >
-                                Splitter
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            </div>
+                          {verifyResult.explorerUrl && (
+                            <a
+                              href={verifyResult.explorerUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-1 inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
+                            >
+                              Verify On-Chain Purchase on Stellar Expert
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
                           )}
                         </div>
                       )}
                     </div>
                   )}
-                </div>
+                </section>
+              )}
+            </div>
+          </div>
+        )}
 
-                {item.pricing.type === "english_auction" && !unlocked ? (
-                  (() => {
-                    const a = auctionMap[item.slug];
-                    const endMs = a
-                      ? a.endTimestamp * 1000
-                      : new Date(item.pricing.endsAtIso).getTime();
-                    const remSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
-                    const isEnded = remSec === 0;
-                    const minBid = a?.nextMinBidUsdc ?? item.pricing.reservePriceUsdc;
-                    const bidInput = bidAmountBySlug[item.slug] ?? minBid;
-                    const isLeader = Boolean(a?.highestBidder && a.highestBidder === activeAddress);
-                    return (
-                      <div className="mt-4 space-y-2.5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
-                            <Gavel className="h-3.5 w-3.5" />
-                            1-of-1 English Auction
-                          </span>
-                          <span className="font-mono text-amber-200">
-                            {a?.settled
-                              ? "Settled"
-                              : isEnded
-                                ? "Ended — Ready to Settle"
-                                : `Ends in ${remSec}s`}
-                          </span>
+        {activeTab === "discover" && (
+          <section className="grid gap-6 md:grid-cols-3">
+            {catalogQuery.data?.map((item) => {
+              const unlocked = unlockedMap[item.slug];
+              const isAutoLoadingOwned =
+                item.accessMode === "unlock_once" && Boolean(entitlements[item.slug]) && !unlocked;
+              const livePriceUsdc =
+                item.pricing.type === "dutch"
+                  ? calculateCurrentPriceUsdc(item.pricing, new Date(nowMs))
+                  : item.currentPriceUsdc;
+              let dutchNote: string | null = null;
+              if (item.pricing.type === "dutch" && !unlocked) {
+                const atFloor = Number(livePriceUsdc) <= Number(item.pricing.floorPriceUsdc);
+                if (atFloor) {
+                  dutchNote = `Dutch Auction • At floor (${item.pricing.floorPriceUsdc} USDC)`;
+                } else {
+                  const intervalSec = item.pricing.intervalSeconds ?? 3600;
+                  const elapsedSec = Math.max(
+                    0,
+                    Math.floor((nowMs - new Date(item.pricing.startedAtIso).getTime()) / 1000),
+                  );
+                  const remSec = intervalSec - (elapsedSec % intervalSec);
+                  const remLabel =
+                    remSec >= 3600
+                      ? `${Math.ceil(remSec / 60)}m`
+                      : remSec >= 60
+                        ? `${Math.floor(remSec / 60)}m ${remSec % 60}s`
+                        : `${remSec}s`;
+                  dutchNote = `Dutch Auction • -$${item.pricing.dropPerHourUsdc} in ${remLabel} (floor $${item.pricing.floorPriceUsdc})`;
+                }
+              }
+              const previewImage =
+                typeof item.previewPayload.previewDataUri === "string"
+                  ? item.previewPayload.previewDataUri
+                  : null;
+              const teaser =
+                typeof item.previewPayload.teaser === "string" ? item.previewPayload.teaser : null;
+
+              return (
+                <article
+                  key={item.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-slate-700"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-1 text-xs font-medium capitalize text-slate-300">
+                        <KindIcon kind={item.kind} />
+                        {item.kind}
+                      </span>
+                      <span className="font-mono text-sm font-semibold text-amber-300">
+                        {livePriceUsdc} USDC
+                      </span>
+                    </div>
+                    {dutchNote && (
+                      <div className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 font-mono text-[11px] text-amber-200">
+                        {dutchNote}
+                      </div>
+                    )}
+
+                    <div>
+                      <h3 className="text-base font-semibold text-slate-100">{item.title}</h3>
+                      <p className="mt-0.5 text-xs text-slate-400">by {item.creatorName}</p>
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-slate-300">{item.summary}</p>
+
+                    {isAutoLoadingOwned && (
+                      <div className="flex h-44 items-center justify-center gap-2 rounded-xl border border-emerald-500/20 bg-slate-950/70 text-xs text-emerald-300">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Loading your verified copy…
+                      </div>
+                    )}
+
+                    {previewImage && !unlocked && !isAutoLoadingOwned && (
+                      <img
+                        src={previewImage}
+                        alt={item.title}
+                        className="w-full rounded-xl border border-slate-800 object-cover"
+                      />
+                    )}
+
+                    {teaser && !unlocked && !isAutoLoadingOwned && (
+                      <blockquote className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs italic text-slate-400">
+                        “{teaser}”
+                      </blockquote>
+                    )}
+
+                    {item.kind === "dataset" && !unlocked && !isAutoLoadingOwned && (
+                      <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-emerald-300/80">
+                        {JSON.stringify(item.previewPayload.sampleSchema, null, 2)}
+                      </pre>
+                    )}
+
+                    {unlocked && (
+                      <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                          <CheckCircle2 className="h-4 w-4" />
+                          {unlocked.reusedEntitlement
+                            ? "Purchase Verified"
+                            : "Unlocked & Autographed!"}
                         </div>
 
-                        <div className="space-y-1 font-mono text-[11px] text-slate-300">
-                          <div className="flex justify-between">
-                            <span>
-                              Highest:{" "}
-                              <strong className="text-amber-200">
-                                {a && a.bidCount > 0 ? `${a.highestBidUsdc} USDC` : "No bids yet"}
-                              </strong>
-                            </span>
-                            <span className="text-slate-400">{a?.bidCount ?? 0} bids</span>
-                          </div>
-                          {a?.highestBidder && (
-                            <div className="truncate text-[10px] text-slate-400">
-                              Leader:{" "}
-                              <span className={isLeader ? "text-emerald-300 font-semibold" : ""}>
-                                {isLeader
-                                  ? "YOU (Winning!)"
-                                  : `${a.highestBidder.slice(0, 8)}…${a.highestBidder.slice(-6)}`}
+                        {item.kind === "photo" ? (
+                          <img
+                            src={
+                              unlocked.content.startsWith("data:")
+                                ? unlocked.content
+                                : `data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`
+                            }
+                            alt={item.title}
+                            className="w-full rounded-lg border border-emerald-500/20"
+                          />
+                        ) : item.kind === "video" ? (
+                          <video
+                            src={unlocked.content}
+                            controls
+                            playsInline
+                            className="w-full rounded-lg border border-emerald-500/20 bg-black"
+                          >
+                            <track kind="captions" />
+                          </video>
+                        ) : item.kind === "audio" ? (
+                          <audio src={unlocked.content} controls className="w-full">
+                            <track kind="captions" />
+                          </audio>
+                        ) : (
+                          <pre className="max-h-44 overflow-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 whitespace-pre-wrap">
+                            {unlocked.content}
+                          </pre>
+                        )}
+
+                        {unlocked.autograph && (
+                          <div className="space-y-1 rounded-lg bg-slate-950/80 p-2 font-mono text-[10px] text-slate-400">
+                            <div className="flex items-center justify-between gap-2 text-amber-300">
+                              <span className="flex items-center gap-1">
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                Autograph: {unlocked.autograph.autographId.slice(0, 14)}…
                               </span>
+                              {unlocked.receipt?.explorerUrl && (
+                                <a
+                                  href={unlocked.receipt.explorerUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
+                                >
+                                  Stellar Expert
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
                             </div>
-                          )}
-                        </div>
+                            <div className="truncate">
+                              Orig SHA-256: {unlocked.autograph.originalSha256}
+                            </div>
+                            <div className="truncate">
+                              Copy SHA-256: {unlocked.autograph.autographedSha256}
+                            </div>
+                            {unlocked.receipt?.split && (
+                              <div className="flex items-center justify-between gap-2 pt-1 text-violet-300 border-t border-slate-800/80">
+                                <span className="truncate">
+                                  Split: {unlocked.receipt.split.creatorAmountUsdc} creator
+                                  {Number(unlocked.receipt.split.tipUsdc) > 0
+                                    ? ` (incl. ${unlocked.receipt.split.tipUsdc} tip, 0% fee)`
+                                    : ""}{" "}
+                                  + {unlocked.receipt.split.feeAmountUsdc} treasury (
+                                  {(unlocked.receipt.split.feeBps / 100).toFixed(1)}%)
+                                </span>
+                                <a
+                                  href={unlocked.receipt.split.splitterExplorerUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex shrink-0 items-center gap-1 text-violet-300 underline hover:text-violet-200"
+                                >
+                                  Splitter
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
-                        {!isEnded && !a?.settled ? (
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label={`Bid amount in USDC for ${item.title}`}
-                              value={bidInput}
-                              onChange={(e) =>
-                                setBidAmountBySlug((prev) => ({
-                                  ...prev,
-                                  [item.slug]: e.target.value.replace(/[^0-9.]/g, ""),
-                                }))
-                              }
-                              className="w-24 rounded-lg border border-amber-400/30 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-amber-100"
-                            />
+                  {item.pricing.type === "english_auction" && !unlocked ? (
+                    (() => {
+                      const a = auctionMap[item.slug];
+                      const endMs = a
+                        ? a.endTimestamp * 1000
+                        : new Date(item.pricing.endsAtIso).getTime();
+                      const remSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+                      const isEnded = remSec === 0;
+                      const minBid = a?.nextMinBidUsdc ?? item.pricing.reservePriceUsdc;
+                      const bidInput = bidAmountBySlug[item.slug] ?? minBid;
+                      const isLeader = Boolean(
+                        a?.highestBidder && a.highestBidder === activeAddress,
+                      );
+                      return (
+                        <div className="mt-4 space-y-2.5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+                              <Gavel className="h-3.5 w-3.5" />
+                              1-of-1 English Auction
+                            </span>
+                            <span className="font-mono text-amber-200">
+                              {a?.settled
+                                ? "Settled"
+                                : isEnded
+                                  ? "Ended — Ready to Settle"
+                                  : `Ends in ${remSec}s`}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1 font-mono text-[11px] text-slate-300">
+                            <div className="flex justify-between">
+                              <span>
+                                Highest:{" "}
+                                <strong className="text-amber-200">
+                                  {a && a.bidCount > 0 ? `${a.highestBidUsdc} USDC` : "No bids yet"}
+                                </strong>
+                              </span>
+                              <span className="text-slate-400">{a?.bidCount ?? 0} bids</span>
+                            </div>
+                            {a?.highestBidder && (
+                              <div className="truncate text-[10px] text-slate-400">
+                                Leader:{" "}
+                                <span className={isLeader ? "text-emerald-300 font-semibold" : ""}>
+                                  {isLeader
+                                    ? "YOU (Winning!)"
+                                    : `${a.highestBidder.slice(0, 8)}…${a.highestBidder.slice(-6)}`}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {!isEnded && !a?.settled ? (
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                aria-label={`Bid amount in USDC for ${item.title}`}
+                                value={bidInput}
+                                onChange={(e) =>
+                                  setBidAmountBySlug((prev) => ({
+                                    ...prev,
+                                    [item.slug]: e.target.value.replace(/[^0-9.]/g, ""),
+                                  }))
+                                }
+                                className="w-24 rounded-lg border border-amber-400/30 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-amber-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  bidMutation.mutate({ slug: item.slug, amountUsdc: bidInput })
+                                }
+                                disabled={biddingSlug === item.slug}
+                                className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+                              >
+                                {biddingSlug === item.slug ? (
+                                  <>
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    Bidding…
+                                  </>
+                                ) : (
+                                  <>
+                                    <Gavel className="h-3.5 w-3.5" />
+                                    Place Bid (min {minBid})
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          ) : !a?.settled ? (
                             <button
                               type="button"
-                              onClick={() =>
-                                bidMutation.mutate({ slug: item.slug, amountUsdc: bidInput })
-                              }
+                              onClick={() => settleAuctionMutation.mutate(item)}
                               disabled={biddingSlug === item.slug}
-                              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-60"
+                              className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-60"
                             >
                               {biddingSlug === item.slug ? (
                                 <>
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  Bidding…
+                                  Settling on Soroban…
+                                </>
+                              ) : (
+                                "Settle Auction & Claim Exclusive Master"
+                              )}
+                            </button>
+                          ) : (
+                            <div className="text-[11px] text-slate-400">
+                              Exclusive rights awarded to{" "}
+                              <span className="font-mono text-amber-200">
+                                {a.highestBidder?.slice(0, 8)}…
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <>
+                      {(!item.unlocked || item.accessMode === "pay_per_call") && (
+                        <div className="mt-4 space-y-1.5 rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="inline-flex items-center gap-1 font-medium text-rose-300">
+                              <Heart className="h-3 w-3" />
+                              {item.pricing.type === "pwyw"
+                                ? `Pay-What-You-Want (min ${item.currentPriceUsdc})`
+                                : "Optional Fan Tip"}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              100% creator · 0% fee
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {["0", "0.50", "1.00", "5.00"].map((preset) => {
+                              const activeTip = getEffectiveTipUsdc(item, tipBySlug);
+                              const isSelected = Number(activeTip) === Number(preset);
+                              return (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() =>
+                                    setTipBySlug((prev) => ({ ...prev, [item.slug]: preset }))
+                                  }
+                                  className={`cursor-pointer rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition ${
+                                    isSelected
+                                      ? "bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50"
+                                      : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                                  }`}
+                                >
+                                  {preset === "0" ? "No tip" : `+$${preset}`}
+                                </button>
+                              );
+                            })}
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Custom tip in USDC for ${item.title}`}
+                              placeholder="Custom"
+                              value={tipBySlug[item.slug] ?? ""}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/[^0-9.]/g, "");
+                                setTipBySlug((prev) => ({ ...prev, [item.slug]: val }));
+                              }}
+                              className="w-16 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-800/80">
+                        {unlocked && item.accessMode === "unlock_once" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDownload(item, unlocked)}
+                            className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/40 transition hover:bg-emerald-500/30"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Download Autographed Copy
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => unlockMutation.mutate(item)}
+                              disabled={unlockMutation.isPending || isAutoLoadingOwned}
+                              className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${
+                                item.unlocked
+                                  ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
+                                  : "bg-slate-100 text-slate-950 hover:bg-white"
+                              }`}
+                            >
+                              {unlockingSlug === item.slug ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  {item.unlocked
+                                    ? "Loading Owned Copy (Free)…"
+                                    : "Settling on Stellar (~5s)…"}
                                 </>
                               ) : (
                                 <>
-                                  <Gavel className="h-3.5 w-3.5" />
-                                  Place Bid (min {minBid})
+                                  {item.unlocked ? (
+                                    <Unlock className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Lock className="h-3.5 w-3.5" />
+                                  )}
+                                  {item.accessMode === "pay_per_call"
+                                    ? Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
+                                      ? `Call API (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                      : `Call API (${livePriceUsdc} USDC)`
+                                    : item.unlocked
+                                      ? "Owned — Open Copy (Free)"
+                                      : Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
+                                        ? `Unlock (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
+                                        : `Unlock for ${livePriceUsdc} USDC`}
                                 </>
                               )}
                             </button>
-                          </div>
-                        ) : !a?.settled ? (
-                          <button
-                            type="button"
-                            onClick={() => settleAuctionMutation.mutate(item)}
-                            disabled={biddingSlug === item.slug}
-                            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-60"
-                          >
-                            {biddingSlug === item.slug ? (
-                              <>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                Settling on Soroban…
-                              </>
-                            ) : (
-                              "Settle Auction & Claim Exclusive Master"
+
+                            {unlocked && (
+                              <button
+                                type="button"
+                                onClick={() => handleDownload(item, unlocked)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                                title="Download autographed file"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </button>
                             )}
-                          </button>
-                        ) : (
-                          <div className="text-[11px] text-slate-400">
-                            Exclusive rights awarded to{" "}
-                            <span className="font-mono text-amber-200">
-                              {a.highestBidder?.slice(0, 8)}…
-                            </span>
-                          </div>
+                          </>
                         )}
                       </div>
-                    );
-                  })()
-                ) : (
-                  <>
-                    {(!item.unlocked || item.accessMode === "pay_per_call") && (
-                      <div className="mt-4 space-y-1.5 rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="inline-flex items-center gap-1 font-medium text-rose-300">
-                            <Heart className="h-3 w-3" />
-                            {item.pricing.type === "pwyw"
-                              ? `Pay-What-You-Want (min ${item.currentPriceUsdc})`
-                              : "Optional Fan Tip"}
-                          </span>
-                          <span className="text-[10px] text-slate-400">100% creator · 0% fee</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {["0", "0.50", "1.00", "5.00"].map((preset) => {
-                            const activeTip = getEffectiveTipUsdc(item, tipBySlug);
-                            const isSelected = Number(activeTip) === Number(preset);
-                            return (
-                              <button
-                                key={preset}
-                                type="button"
-                                onClick={() =>
-                                  setTipBySlug((prev) => ({ ...prev, [item.slug]: preset }))
-                                }
-                                className={`cursor-pointer rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition ${
-                                  isSelected
-                                    ? "bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50"
-                                    : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                                }`}
-                              >
-                                {preset === "0" ? "No tip" : `+$${preset}`}
-                              </button>
-                            );
-                          })}
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            aria-label={`Custom tip in USDC for ${item.title}`}
-                            placeholder="Custom"
-                            value={tipBySlug[item.slug] ?? ""}
-                            onChange={(e) => {
-                              const val = e.target.value.replace(/[^0-9.]/g, "");
-                              setTipBySlug((prev) => ({ ...prev, [item.slug]: val }));
-                            }}
-                            className="w-16 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
-                          />
-                        </div>
-                      </div>
-                    )}
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+        )}
 
-                    <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-800/80">
-                      {unlocked && item.accessMode === "unlock_once" ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDownload(item, unlocked)}
-                          className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/40 transition hover:bg-emerald-500/30"
+        {devMode && (
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                <Terminal className="h-4 w-4 text-amber-400" />
+                Live HTTP 402 &amp; Stellar Settlement Inspector
+              </h3>
+              <span className="text-xs text-slate-500">{traces.length} events</span>
+            </div>
+
+            {traces.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Click “Try Live Demo” and unlock an item to inspect the raw HTTP 402 headers and
+                settlement receipts here.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {traces.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-bold ${
+                            entry.status === 402
+                              ? "bg-amber-400/20 text-amber-300"
+                              : "bg-emerald-500/20 text-emerald-300"
+                          }`}
                         >
-                          <Download className="h-3.5 w-3.5" />
-                          Download Autographed Copy
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => unlockMutation.mutate(item)}
-                            disabled={unlockMutation.isPending || isAutoLoadingOwned}
-                            className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${
-                              item.unlocked
-                                ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
-                                : "bg-slate-100 text-slate-950 hover:bg-white"
-                            }`}
-                          >
-                            {unlockingSlug === item.slug ? (
-                              <>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                {item.unlocked
-                                  ? "Loading Owned Copy (Free)…"
-                                  : "Settling on Stellar (~5s)…"}
-                              </>
-                            ) : (
-                              <>
-                                {item.unlocked ? (
-                                  <Unlock className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Lock className="h-3.5 w-3.5" />
-                                )}
-                                {item.accessMode === "pay_per_call"
-                                  ? Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                    ? `Call API (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                    : `Call API (${livePriceUsdc} USDC)`
-                                  : item.unlocked
-                                    ? "Owned — Open Copy (Free)"
-                                    : Number(getEffectiveTipUsdc(item, tipBySlug)) > 0
-                                      ? `Unlock (${livePriceUsdc} + ${getEffectiveTipUsdc(item, tipBySlug)} tip)`
-                                      : `Unlock for ${livePriceUsdc} USDC`}
-                              </>
-                            )}
-                          </button>
-
-                          {unlocked && (
-                            <button
-                              type="button"
-                              onClick={() => handleDownload(item, unlocked)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                              title="Download autographed file"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </>
+                          {entry.status}
+                        </span>
+                        <span className="text-slate-200">{entry.step}</span>
+                      </div>
+                      <span className="text-[11px] text-slate-500">{entry.timestamp}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-slate-400">{entry.summary}</p>
+                      {entry.explorerUrl && (
+                        <a
+                          href={entry.explorerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
+                        >
+                          View on Stellar Expert
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
                       )}
                     </div>
-                  </>
-                )}
-              </article>
-            );
-          })}
-        </section>
-
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <SearchCheck className="h-4 w-4 text-sky-400" />
-              Forensic Autograph Leak Verifier (“Who Dun It?”)
-            </h3>
-            <span className="text-xs text-slate-400">
-              Survives EXIF stripping &amp; JPEG re-compression
-            </span>
-          </div>
-
-          <p className="mb-4 text-xs text-slate-400">
-            Unlock &amp; download the <strong className="text-slate-200">Matterhorn PNG</strong>{" "}
-            above, optionally open it in Preview and export it as a compressed JPEG with all
-            metadata stripped, then drop it here to extract the hidden 64-bit pixel watermark and
-            trace it back to the buyer&apos;s Stellar transaction.
-          </p>
-
-          <label
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const file = e.dataTransfer.files[0];
-              if (file) verifyMutation.mutate(file);
-            }}
-            className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/70 px-6 py-7 text-center transition hover:border-sky-400/60 hover:bg-slate-950"
-          >
-            {verifyMutation.isPending ? (
-              <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
-            ) : (
-              <Upload className="h-6 w-6 text-slate-400" />
-            )}
-            <span className="text-xs font-medium text-slate-200">
-              {verifyMutation.isPending
-                ? "Running forensic watermark extraction (DCT / FFT / 64-bit A/B)…"
-                : "Drop a Photo (PNG/JPEG), Video (MP4/MOV), or Audio (WAV/MP3) to trace the buyer"}
-            </span>
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,.mp4,.mov,.webm,.wav,.mp3,.m4a"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) verifyMutation.mutate(file);
-              }}
-            />
-          </label>
-
-          {verifyResult && (
-            <div
-              className={`mt-4 rounded-xl border p-4 font-mono text-xs ${
-                verifyResult.detected
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
-                  : "border-slate-700 bg-slate-950 text-slate-300"
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold">
-                  {verifyResult.detected
-                    ? `AUTOGRAPH DETECTED (${(verifyResult.mediaType ?? "image").toUpperCase()}) • ID: ${verifyResult.autographId}`
-                    : "No valid ink402 perceptual autograph detected"}
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Confidence: {(verifyResult.confidence * 100).toFixed(1)}% •{" "}
-                  {verifyResult.mediaType === "video"
-                    ? `${verifyResult.blocksSampled} A/B segments`
-                    : `CRC-16: ${verifyResult.crcValid ? "VALID" : "FAIL"} • ${verifyResult.blocksSampled} blocks`}
-                </span>
+                  </div>
+                ))}
               </div>
-              {verifyResult.variantSequence && (
-                <div className="mt-2 truncate text-[10px] text-violet-300">
-                  64-bit A/B Sequence: {verifyResult.variantSequence}
-                </div>
-              )}
-
-              {verifyResult.matchedPurchase && (
-                <div className="mt-3 space-y-1 border-t border-emerald-500/20 pt-3 text-[11px]">
-                  <div>
-                    <span className="text-slate-400">Item:</span>{" "}
-                    {verifyResult.matchedPurchase.itemSlug}
-                  </div>
-                  <div className="truncate">
-                    <span className="text-slate-400">Buyer (Leaker) Address:</span>{" "}
-                    <span className="text-amber-300">
-                      {verifyResult.matchedPurchase.buyerAddress}
-                    </span>
-                  </div>
-                  <div className="truncate">
-                    <span className="text-slate-400">Stellar Tx Hash:</span>{" "}
-                    {verifyResult.matchedPurchase.txHash}
-                  </div>
-                  {verifyResult.explorerUrl && (
-                    <a
-                      href={verifyResult.explorerUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-1 inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
-                    >
-                      Verify On-Chain Purchase on Stellar Expert
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <Terminal className="h-4 w-4 text-amber-400" />
-              Live HTTP 402 &amp; Stellar Settlement Inspector
-            </h3>
-            <span className="text-xs text-slate-500">{traces.length} events</span>
-          </div>
-
-          {traces.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Click “Try Live Demo” and unlock an item to inspect the raw HTTP 402 headers and
-              settlement receipts here.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {traces.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded px-1.5 py-0.5 font-bold ${
-                          entry.status === 402
-                            ? "bg-amber-400/20 text-amber-300"
-                            : "bg-emerald-500/20 text-emerald-300"
-                        }`}
-                      >
-                        {entry.status}
-                      </span>
-                      <span className="text-slate-200">{entry.step}</span>
-                    </div>
-                    <span className="text-[11px] text-slate-500">{entry.timestamp}</span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-slate-400">{entry.summary}</p>
-                    {entry.explorerUrl && (
-                      <a
-                        href={entry.explorerUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-sky-400 underline hover:text-sky-300"
-                      >
-                        View on Stellar Expert
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
       </main>
     </div>
   );

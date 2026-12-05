@@ -15,17 +15,16 @@
 ## Top-to-Bottom Layout Plan (Row by Row)
 
 ### Row 1 — Minimal Top Navigation Bar
-- **Left:** Clean `ink402` wordmark + 3 simple top-level views:
-  - **Explore** (Buyer storefront)
-  - **Studio** (Creator Experience — publish & manage items)
-  - **Verify Leak** (Forensic Autograph checker)
+- **Left:** Clean `ink402` wordmark + punchy subtitle (`Tap to unlock · Signed in ink.`) + 2 simple top-level views:
+  - **Discover** (Buyer storefront feed)
+  - **Studio** (Creator Experience — Publish, Manage, and **Verify Leak** tucked inside Studio)
 - **Right:**
-  - Single unified **Wallet Pill** (e.g., `Touch ID · $498.50`) opening a clean **Wallet Switcher popover**:
+  - Single unified **Wallet Pill** (e.g., `Touch ID · $498.50 ▾`) opening a clean **Wallet Switcher popover**:
     - *Touch ID Passkey* (`C...` smart account)
     - *Demo Pocket* (`G...` 0-XLM account)
     - *Ledger Hardware* (WebHID Nano S / X)
     - *AI Agent Budget* (Soroban `BudgetVault` session key)
-  - Subtle **`</> Dev`** toggle button to show/hide the HTTP 402 trace inspector & Soroban contract explorer pills.
+  - Subtle **`</> Dev`** toggle button (off by default) to show/hide the HTTP 402 trace inspector & Soroban contract explorer pills.
 
 ### Row 2 — Compact Editorial Hero & Discovery Bar
 - Replace the developer milestone banner with a crisp human-facing tagline + 3 trust badges (*"1-tap Touch ID unlock · 0% fee on tips · Download & keep forever"*).
@@ -51,5 +50,13 @@
 
 ---
 
-## Privacy & Protocol Backlog Notes (Discovered During Review)
-- **On-Chain Purchase Privacy (Salted Item Commitments):** Replace plaintext `item_slug` in Soroban contract calls (`Ink402Splitter.pay`, `BudgetVault.spend`, `EnglishAuction`) and classic memos with a per-purchase salted hash `SHA-256(item_slug || random_16byte_salt)` so Stellar Expert never leaks *what* a user purchased, while preserving cryptographic proof when `(item_slug, salt)` is revealed.
+## Privacy, Compliance & Protocol Backlog Notes (Discovered During Review)
+- **On-Chain Purchase Privacy (Implemented `f1df5f2`):** Per-purchase salted commitments (`c:<32-hex>` on Soroban, `ink402:<21-hex>` on classic memos) keep item titles completely hidden on Stellar Expert while remaining cryptographically provable via `(item_slug, salt)`.
+- **Creator Sales & Earnings Analytics (Postgres-Derived):** All per-item sales counts, USDC revenue, tips, and conversion metrics are derived privately from PostgreSQL `entitlements` (no plaintext titles needed on-chain).
+- **Content CRUD & DMCA Safe Harbor:**
+  - Normal creator edits (`PATCH` metadata/price) apply to future buyers.
+  - Normal creator removal = **Unpublish / Archive (soft delete)** so existing buyers retain re-download entitlements.
+  - **DMCA / Illegal Content Takedown:** Immediate **hard-delete** of server/R2 media files to stop serving + suspend offending creator account (platform is non-custodial; existing direct USDC payouts remain between buyer/creator).
+- **English 1-of-1 Auctions & DMCA:**
+  - Never allow creators to delete/cancel an auction once bids exist (anti-rug-pull).
+  - For v2 compliance: add `admin_cancel_and_refund(item_slug)` to `Ink402EnglishAuction` so an active infringing auction can be cancelled and the current highest bidder refunded directly from Soroban escrow before settlement.
