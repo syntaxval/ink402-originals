@@ -108,6 +108,7 @@ export const PaymentSignaturePayloadSchema = z.object({
   authEntryXdr: z.string().optional(),
   webauthn: z
     .object({
+      credentialId: z.string().min(1).optional(),
       signatureBase64: z.string().min(1),
       authenticatorDataBase64: z.string().min(1),
       clientDataJsonBase64: z.string().min(1),

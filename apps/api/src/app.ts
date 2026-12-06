@@ -175,6 +175,147 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
+  app.get("/api/passkey/account/:contractId/signers", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Passkey Smart Accounts require live Stellar Testnet mode" }, 400);
+    }
+    try {
+      const signers = await relayer.listPasskeySigners(c.req.param("contractId"), seededSlugs);
+      return c.json({ contractId: c.req.param("contractId"), signers });
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to list passkey signers" },
+        500,
+      );
+    }
+  });
+
+  app.post("/api/passkey/account/:contractId/signers/prepare-add", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Passkey Smart Accounts require live Stellar Testnet mode" }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      signerId?: unknown;
+      signerKind?: unknown;
+      publicKeyHex?: unknown;
+      label?: unknown;
+    } | null;
+
+    const signerId = typeof body?.signerId === "string" ? body.signerId.trim() : "";
+    const signerKind = body?.signerKind === "ed25519" ? "ed25519" : "webauthn";
+    const publicKeyHex = typeof body?.publicKeyHex === "string" ? body.publicKeyHex.trim() : "";
+    const label =
+      typeof body?.label === "string" && body.label.trim().length > 0
+        ? body.label.trim().slice(0, 64)
+        : signerKind === "ed25519"
+          ? "Emergency Recovery Card"
+          : "Secondary Device";
+
+    const validKey =
+      signerKind === "ed25519"
+        ? /^[0-9a-f]{64}$/i.test(publicKeyHex)
+        : /^04[0-9a-f]{128}$/i.test(publicKeyHex);
+    if (!signerId || !validKey) {
+      return c.json(
+        {
+          error:
+            signerKind === "ed25519"
+              ? "Valid signerId and 32-byte Ed25519 publicKeyHex required"
+              : "Valid signerId and 65-byte uncompressed P-256 publicKeyHex (04...) required",
+        },
+        400,
+      );
+    }
+
+    try {
+      const challenge = await relayer.preparePasskeyAddSigner({
+        contractId: c.req.param("contractId"),
+        signerId,
+        signerKind,
+        publicKeyHex,
+        label,
+        creatorSlugs: seededSlugs,
+      });
+      return c.json(challenge);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to prepare add_signer" },
+        500,
+      );
+    }
+  });
+
+  app.post("/api/passkey/account/:contractId/signers/prepare-remove", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Passkey Smart Accounts require live Stellar Testnet mode" }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as { signerId?: unknown } | null;
+    const signerId = typeof body?.signerId === "string" ? body.signerId.trim() : "";
+    if (!signerId) {
+      return c.json({ error: "signerId is required" }, 400);
+    }
+    try {
+      const challenge = await relayer.preparePasskeyRemoveSigner({
+        contractId: c.req.param("contractId"),
+        signerId,
+        creatorSlugs: seededSlugs,
+      });
+      return c.json(challenge);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to prepare remove_signer" },
+        500,
+      );
+    }
+  });
+
+  app.post("/api/passkey/account/:contractId/signers/submit", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "Passkey Smart Accounts require live Stellar Testnet mode" }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      authEntryXdr?: unknown;
+      signatureExpirationLedger?: unknown;
+      webauthn?: {
+        credentialId?: string;
+        signatureBase64: string;
+        authenticatorDataBase64: string;
+        clientDataJsonBase64: string;
+      };
+    } | null;
+
+    if (
+      typeof body?.authEntryXdr !== "string" ||
+      typeof body?.signatureExpirationLedger !== "number" ||
+      !body?.webauthn?.signatureBase64
+    ) {
+      return c.json(
+        { error: "authEntryXdr, signatureExpirationLedger, and webauthn assertion are required" },
+        400,
+      );
+    }
+
+    try {
+      const result = await relayer.submitPasskeyManagementTx({
+        contractId: c.req.param("contractId"),
+        authEntryXdr: body.authEntryXdr,
+        signatureExpirationLedger: body.signatureExpirationLedger,
+        webauthn: body.webauthn,
+        creatorSlugs: seededSlugs,
+      });
+      return c.json(result, 201);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to submit passkey signer update" },
+        500,
+      );
+    }
+  });
+
   app.get("/api/ledger/status/:address", async (c) => {
     await ensureSeeded();
     if (mode !== "live" || !relayer) {

@@ -52,7 +52,7 @@ async function main() {
   await store.saveSystemAccount({
     role: "wasm:passkey_account",
     publicKey: wasmHash,
-    secretKey: "v1",
+    secretKey: "v2",
     creationTxHash: null,
   });
 

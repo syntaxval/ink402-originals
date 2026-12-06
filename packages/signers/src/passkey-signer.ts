@@ -1,6 +1,8 @@
 /// <reference lib="dom" />
 
 export interface WebAuthnAssertionPayload {
+  /** WebAuthn credential ID (base64url) identifying which registered passkey signed. */
+  credentialId: string;
   /** Low-S normalized 64-byte raw secp256r1 signature (r || s), base64 encoded. */
   signatureBase64: string;
   /** Raw WebAuthn authenticatorData bytes, base64 encoded. */
@@ -319,6 +321,7 @@ export class PasskeySigner {
     const compactSig = derToCompactLowSP256(new Uint8Array(response.signature));
 
     return {
+      credentialId: this.credentialIdBase64Url,
       signatureBase64: bytesToBase64(compactSig),
       authenticatorDataBase64: bytesToBase64(new Uint8Array(response.authenticatorData)),
       clientDataJsonBase64: bytesToBase64(new Uint8Array(response.clientDataJSON)),

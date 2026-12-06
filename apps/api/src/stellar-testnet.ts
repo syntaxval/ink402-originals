@@ -87,6 +87,74 @@ export interface SplitterStatusInfo {
   passkeyWasmHash?: string | null;
 }
 
+export interface PasskeySignerInfo {
+  signerId: string;
+  kind: "webauthn" | "ed25519";
+  publicKeyHex: string;
+  label: string;
+}
+
+export interface PasskeyManagementChallengeResult {
+  authEntryXdr: string;
+  authEntryHashHex: string;
+  signatureExpirationLedger: number;
+  rpId: string;
+}
+
+function buildWebAuthnSignatureScVal(webauthn: {
+  credentialId?: string;
+  signatureBase64: string;
+  authenticatorDataBase64: string;
+  clientDataJsonBase64: string;
+}): xdr.ScVal {
+  const sigBytes = Buffer.from(webauthn.signatureBase64, "base64");
+  const authDataBytes = Buffer.from(webauthn.authenticatorDataBase64, "base64");
+  const clientDataBytes = Buffer.from(webauthn.clientDataJsonBase64, "base64");
+  if (sigBytes.length !== 64) {
+    throw new Error(`Expected 64-byte compact secp256r1 signature, got ${sigBytes.length}`);
+  }
+
+  if (webauthn.credentialId) {
+    // PasskeyAccount v2: AccountSignature::WebAuthn(WebAuthnSigData)
+    // Map keys MUST be sorted alphabetically as required by Soroban ScVal encoding
+    const sigMap = xdr.ScVal.scvMap([
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("authenticator_data"),
+        val: xdr.ScVal.scvBytes(authDataBytes),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("client_data_json"),
+        val: xdr.ScVal.scvBytes(clientDataBytes),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("credential_id"),
+        val: xdr.ScVal.scvBytes(Buffer.from(webauthn.credentialId, "utf8")),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("signature"),
+        val: xdr.ScVal.scvBytes(sigBytes),
+      }),
+    ]);
+    return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("WebAuthn"), sigMap]);
+  }
+
+  // Legacy PasskeyAccount v1 fallback (3-key WebAuthnSigData map)
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("authenticator_data"),
+      val: xdr.ScVal.scvBytes(authDataBytes),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("client_data_json"),
+      val: xdr.ScVal.scvBytes(clientDataBytes),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("signature"),
+      val: xdr.ScVal.scvBytes(sigBytes),
+    }),
+  ]);
+}
+
 export interface PasskeyAccountResult {
   contractId: string;
   explorerUrl: string;
@@ -869,12 +937,257 @@ export class StellarTestnetRelayer {
   }
 
   /**
+   * List all registered signers (devices + Emergency Recovery Keys) on a PasskeyAccount v2 contract.
+   */
+  async listPasskeySigners(
+    contractId: string,
+    creatorSlugs: string[],
+  ): Promise<PasskeySignerInfo[]> {
+    const init = await this.ensureInitialized(creatorSlugs);
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const contract = new Contract(contractId);
+    const simTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(contract.call("list_signers"))
+      .setTimeout(30)
+      .build();
+
+    const sim = await this.sorobanRpc.simulateTransaction(simTx);
+    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
+      throw new Error(
+        `Failed to read PasskeyAccount signers: ${rpc.Api.isSimulationError(sim) ? sim.error : "unknown error"}`,
+      );
+    }
+
+    const rawList = scValToNative(sim.result.retval) as Array<{
+      signer_id: Buffer | Uint8Array;
+      key: [string, Buffer | Uint8Array];
+      label: string;
+    }>;
+
+    return rawList.map((rec) => {
+      const [variant, keyBytes] = rec.key;
+      return {
+        signerId: Buffer.from(rec.signer_id).toString("utf8"),
+        kind: variant === "Ed25519" ? "ed25519" : "webauthn",
+        publicKeyHex: Buffer.from(keyBytes).toString("hex"),
+        label: rec.label,
+      };
+    });
+  }
+
+  /**
+   * Simulate PasskeyAccount.add_signer(...) and return the unsigned Soroban auth entry
+   * + 32-byte hash for an existing registered passkey to approve with Touch ID.
+   */
+  async preparePasskeyAddSigner(params: {
+    contractId: string;
+    signerId: string;
+    signerKind: "webauthn" | "ed25519";
+    publicKeyHex: string;
+    label: string;
+    creatorSlugs: string[];
+  }): Promise<PasskeyManagementChallengeResult> {
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const contract = new Contract(params.contractId);
+
+    const keyScVal =
+      params.signerKind === "ed25519"
+        ? xdr.ScVal.scvVec([
+            xdr.ScVal.scvSymbol("Ed25519"),
+            xdr.ScVal.scvBytes(Buffer.from(params.publicKeyHex, "hex")),
+          ])
+        : xdr.ScVal.scvVec([
+            xdr.ScVal.scvSymbol("WebAuthn"),
+            xdr.ScVal.scvBytes(Buffer.from(params.publicKeyHex, "hex")),
+          ]);
+
+    const simTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        contract.call(
+          "add_signer",
+          nativeToScVal(Buffer.from(params.signerId, "utf8"), { type: "bytes" }),
+          keyScVal,
+          nativeToScVal(params.label, { type: "string" }),
+        ),
+      )
+      .setTimeout(60)
+      .build();
+
+    const sim = await this.sorobanRpc.simulateTransaction(simTx);
+    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result?.auth?.length) {
+      throw new Error(
+        `add_signer simulation failed: ${rpc.Api.isSimulationError(sim) ? sim.error : "missing auth entry"}`,
+      );
+    }
+
+    const latestLedger = await this.sorobanRpc.getLatestLedger();
+    const signatureExpirationLedger = latestLedger.sequence + 100;
+    const authEntry = sim.result.auth[0];
+    if (!authEntry) {
+      throw new Error("Passkey management simulation returned no auth entry");
+    }
+    const authEntryXdr = authEntry.toXDR("base64");
+
+    let authEntryHashHex = "";
+    await authorizeEntry(
+      xdr.SorobanAuthorizationEntry.fromXDR(authEntryXdr, "base64"),
+      async (preimage) => {
+        authEntryHashHex = createHash("sha256").update(preimage.toXDR()).digest("hex");
+        return { signatureScVal: xdr.ScVal.scvVoid() };
+      },
+      signatureExpirationLedger,
+      Networks.TESTNET,
+    );
+
+    return {
+      authEntryXdr,
+      authEntryHashHex,
+      signatureExpirationLedger,
+      rpId: this.getPasskeyConfig().rpId,
+    };
+  }
+
+  /**
+   * Simulate PasskeyAccount.remove_signer(...) and return the unsigned Soroban auth entry
+   * + 32-byte hash for an existing registered passkey to approve revoking a lost device.
+   */
+  async preparePasskeyRemoveSigner(params: {
+    contractId: string;
+    signerId: string;
+    creatorSlugs: string[];
+  }): Promise<PasskeyManagementChallengeResult> {
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const contract = new Contract(params.contractId);
+
+    const simTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        contract.call(
+          "remove_signer",
+          nativeToScVal(Buffer.from(params.signerId, "utf8"), { type: "bytes" }),
+        ),
+      )
+      .setTimeout(60)
+      .build();
+
+    const sim = await this.sorobanRpc.simulateTransaction(simTx);
+    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result?.auth?.length) {
+      throw new Error(
+        `remove_signer simulation failed: ${rpc.Api.isSimulationError(sim) ? sim.error : "missing auth entry"}`,
+      );
+    }
+
+    const latestLedger = await this.sorobanRpc.getLatestLedger();
+    const signatureExpirationLedger = latestLedger.sequence + 100;
+    const authEntry = sim.result.auth[0];
+    if (!authEntry) {
+      throw new Error("Passkey management simulation returned no auth entry");
+    }
+    const authEntryXdr = authEntry.toXDR("base64");
+
+    let authEntryHashHex = "";
+    await authorizeEntry(
+      xdr.SorobanAuthorizationEntry.fromXDR(authEntryXdr, "base64"),
+      async (preimage) => {
+        authEntryHashHex = createHash("sha256").update(preimage.toXDR()).digest("hex");
+        return { signatureScVal: xdr.ScVal.scvVoid() };
+      },
+      signatureExpirationLedger,
+      Networks.TESTNET,
+    );
+
+    return {
+      authEntryXdr,
+      authEntryHashHex,
+      signatureExpirationLedger,
+      rpId: this.getPasskeyConfig().rpId,
+    };
+  }
+
+  /**
+   * Submit a Touch-ID-signed PasskeyAccount management operation (add_signer / remove_signer)
+   * gaslessly via the relayer and return the updated on-chain signer list.
+   */
+  async submitPasskeyManagementTx(params: {
+    contractId: string;
+    authEntryXdr: string;
+    signatureExpirationLedger: number;
+    webauthn: {
+      credentialId?: string;
+      signatureBase64: string;
+      authenticatorDataBase64: string;
+      clientDataJsonBase64: string;
+    };
+    creatorSlugs: string[];
+  }): Promise<{ txHash: string; explorerUrl: string; signers: PasskeySignerInfo[] }> {
+    const init = await this.ensureInitialized(params.creatorSlugs);
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(params.authEntryXdr, "base64");
+    const rootFn = entry.rootInvocation.function;
+    if (rootFn.type !== "sorobanAuthorizedFunctionTypeContractFn") {
+      throw new Error("Authorization entry must invoke a Soroban contract function");
+    }
+    const invokeArgs = rootFn.contractFn;
+    const targetContract = Address.fromScAddress(invokeArgs.contractAddress).toString();
+    const fnName = invokeArgs.functionName.toString();
+    if (
+      targetContract !== params.contractId ||
+      (fnName !== "add_signer" && fnName !== "remove_signer")
+    ) {
+      throw new Error("Authorization does not target PasskeyAccount add_signer/remove_signer");
+    }
+
+    const webAuthnSigScVal = buildWebAuthnSignatureScVal(params.webauthn);
+    const signedEntry = await authorizeEntry(
+      entry,
+      async () => ({ signatureScVal: webAuthnSigScVal }),
+      params.signatureExpirationLedger,
+      Networks.TESTNET,
+    );
+
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const rawTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        Operation.invokeHostFunction({
+          func: xdr.HostFunction.hostFunctionTypeInvokeContract(invokeArgs),
+          auth: [signedEntry],
+        }),
+      )
+      .setTimeout(60)
+      .build();
+
+    const preparedTx = await this.sorobanRpc.prepareTransaction(rawTx);
+    preparedTx.sign(init.relayerKeypair);
+    const { txHash } = await this.submitSorobanTx(preparedTx);
+    const signers = await this.listPasskeySigners(params.contractId, params.creatorSlugs);
+
+    return {
+      txHash,
+      explorerUrl: getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, txHash),
+      signers,
+    };
+  }
+
+  /**
    * Attach a browser WebAuthn secp256r1 assertion to the SorobanAuthorizationEntry,
    * verify it on-chain via PasskeyAccount.__check_auth, and settle Ink402Splitter.pay() gaslessly!
    */
   async settlePasskeyPayment(params: {
     authEntryXdr: string;
     webauthn: {
+      credentialId?: string;
       signatureBase64: string;
       authenticatorDataBase64: string;
       clientDataJsonBase64: string;
@@ -934,28 +1247,8 @@ export class StellarTestnetRelayer {
       throw new Error("Tip amount cannot be negative");
     }
 
-    // Build WebAuthnSigData Soroban ScVal map (keys sorted alphabetically as required by Soroban)
-    const sigBytes = Buffer.from(params.webauthn.signatureBase64, "base64");
-    const authDataBytes = Buffer.from(params.webauthn.authenticatorDataBase64, "base64");
-    const clientDataBytes = Buffer.from(params.webauthn.clientDataJsonBase64, "base64");
-    if (sigBytes.length !== 64) {
-      throw new Error(`Expected 64-byte compact secp256r1 signature, got ${sigBytes.length}`);
-    }
-
-    const webAuthnSigScVal = xdr.ScVal.scvMap([
-      new xdr.ScMapEntry({
-        key: xdr.ScVal.scvSymbol("authenticator_data"),
-        val: xdr.ScVal.scvBytes(authDataBytes),
-      }),
-      new xdr.ScMapEntry({
-        key: xdr.ScVal.scvSymbol("client_data_json"),
-        val: xdr.ScVal.scvBytes(clientDataBytes),
-      }),
-      new xdr.ScMapEntry({
-        key: xdr.ScVal.scvSymbol("signature"),
-        val: xdr.ScVal.scvBytes(sigBytes),
-      }),
-    ]);
+    // Build AccountSignature::WebAuthn Soroban ScVal (v2 with credential_id, or v1 fallback)
+    const webAuthnSigScVal = buildWebAuthnSignatureScVal(params.webauthn);
 
     const signedEntry = await authorizeEntry(
       entry,
@@ -1663,6 +1956,7 @@ export class StellarTestnetRelayer {
     signedTransactionXdr?: string;
     authEntryXdr?: string;
     webauthn?: {
+      credentialId?: string;
       signatureBase64: string;
       authenticatorDataBase64: string;
       clientDataJsonBase64: string;
@@ -1691,20 +1985,7 @@ export class StellarTestnetRelayer {
         throw new Error("Authorization does not target Ink402EnglishAuction.place_bid");
       }
 
-      const webAuthnSigScVal = xdr.ScVal.scvMap([
-        new xdr.ScMapEntry({
-          key: xdr.ScVal.scvSymbol("authenticator_data"),
-          val: xdr.ScVal.scvBytes(Buffer.from(params.webauthn.authenticatorDataBase64, "base64")),
-        }),
-        new xdr.ScMapEntry({
-          key: xdr.ScVal.scvSymbol("client_data_json"),
-          val: xdr.ScVal.scvBytes(Buffer.from(params.webauthn.clientDataJsonBase64, "base64")),
-        }),
-        new xdr.ScMapEntry({
-          key: xdr.ScVal.scvSymbol("signature"),
-          val: xdr.ScVal.scvBytes(Buffer.from(params.webauthn.signatureBase64, "base64")),
-        }),
-      ]);
+      const webAuthnSigScVal = buildWebAuthnSignatureScVal(params.webauthn);
 
       const signedEntry = await authorizeEntry(
         entry,

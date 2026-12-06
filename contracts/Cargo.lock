@@ -996,6 +996,7 @@ dependencies = [
 name = "ink402-passkey-account"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
  "p256",
  "soroban-sdk",
 ]
