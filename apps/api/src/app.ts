@@ -602,6 +602,13 @@ export function createApp(options: CreateAppOptions = {}) {
       if (verified && verified.itemSlug === item.slug) {
         const record = await store.getEntitlement(item.slug, verified.buyerAddress);
         if (record) {
+          const etag = `"ink402-${record.autographId}"`;
+          c.header("ETag", etag);
+          c.header("Cache-Control", "private, max-age=300, stale-while-revalidate=86400");
+          c.header("Vary", `${X402_HEADERS.payerAddress}, ${X402_HEADERS.entitlementToken}`);
+          if (c.req.header("if-none-match") === etag) {
+            return c.body(null, 304);
+          }
           const existingAutograph = await store.getAutograph(record.autographId);
           const { stampedContent } = await stampContentWithAutographAsync(
             item,
@@ -630,6 +637,13 @@ export function createApp(options: CreateAppOptions = {}) {
     if (item.accessMode === "unlock_once" && payerHeader) {
       const record = await store.getEntitlement(item.slug, payerHeader);
       if (record) {
+        const etag = `"ink402-${record.autographId}"`;
+        c.header("ETag", etag);
+        c.header("Cache-Control", "private, max-age=300, stale-while-revalidate=86400");
+        c.header("Vary", `${X402_HEADERS.payerAddress}, ${X402_HEADERS.entitlementToken}`);
+        if (c.req.header("if-none-match") === etag) {
+          return c.body(null, 304);
+        }
         const existingAutograph = await store.getAutograph(record.autographId);
         const { stampedContent } = await stampContentWithAutographAsync(
           item,
