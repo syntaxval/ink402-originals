@@ -388,78 +388,88 @@ export function CreatorStudio({
                         </div>
 
                         <div className="flex shrink-0 items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              isEditing ? setEditingSlug(null) : startEditingDrop(drop)
-                            }
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            {isEditing ? "Close" : "Edit"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={updateStudioItemMutation.isPending}
-                            title={
-                              drop.archived
-                                ? "Make visible again on Discover"
-                                : "Hide from Discover for new buyers (existing buyers keep lifetime access)"
-                            }
-                            onClick={() =>
-                              updateStudioItemMutation.mutate({
-                                slug: drop.slug,
-                                patch: { archived: !drop.archived },
-                              })
-                            }
-                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                              drop.archived
-                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
-                                : "border-slate-700 bg-slate-950/70 text-slate-300 hover:border-amber-400/40 hover:text-amber-200"
-                            }`}
-                          >
-                            {drop.archived ? (
-                              <>
-                                <Eye className="h-3.5 w-3.5" />
-                                Republish
-                              </>
-                            ) : (
-                              <>
-                                <Archive className="h-3.5 w-3.5" />
-                                Unpublish
-                              </>
-                            )}
-                          </button>
-                          {drop.pricing.type === "english_auction" && !drop.archived && (
-                            <button
-                              type="button"
-                              disabled={cancelAuctionMutation.isPending}
-                              title="Cancel this auction and refund the highest bidder in full"
-                              onClick={() => {
-                                if (confirmCancelSlug === drop.slug) {
-                                  cancelAuctionMutation.mutate(drop.slug);
-                                } else {
-                                  setConfirmCancelSlug(drop.slug);
-                                }
-                              }}
-                              onBlur={() => {
-                                if (confirmCancelSlug === drop.slug) setConfirmCancelSlug(null);
-                              }}
-                              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                                confirmCancelSlug === drop.slug
-                                  ? "border-rose-400 bg-rose-500/20 text-rose-100"
-                                  : "border-rose-500/35 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
-                              }`}
-                            >
-                              {cancelAuctionMutation.isPending ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
+                          {drop.pricing.type === "english_auction" ? (
+                            drop.archived ? (
+                              <span className="inline-flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-400">
                                 <Ban className="h-3.5 w-3.5" />
-                              )}
-                              {confirmCancelSlug === drop.slug
-                                ? "Click to confirm refund"
-                                : "Cancel & Refund"}
-                            </button>
+                                Auction Closed
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={cancelAuctionMutation.isPending}
+                                title="Cancel this auction and refund the highest bidder in full"
+                                onClick={() => {
+                                  if (confirmCancelSlug === drop.slug) {
+                                    cancelAuctionMutation.mutate(drop.slug);
+                                  } else {
+                                    setConfirmCancelSlug(drop.slug);
+                                  }
+                                }}
+                                onBlur={() => {
+                                  if (confirmCancelSlug === drop.slug) setConfirmCancelSlug(null);
+                                }}
+                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                                  confirmCancelSlug === drop.slug
+                                    ? "border-rose-400 bg-rose-500/20 text-rose-100"
+                                    : "border-rose-500/35 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                                }`}
+                              >
+                                {cancelAuctionMutation.isPending ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Ban className="h-3.5 w-3.5" />
+                                )}
+                                {confirmCancelSlug === drop.slug
+                                  ? "Click to confirm refund"
+                                  : "Cancel & Refund"}
+                              </button>
+                            )
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isEditing ? setEditingSlug(null) : startEditingDrop(drop)
+                                }
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                {isEditing ? "Close" : "Edit"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={updateStudioItemMutation.isPending}
+                                title={
+                                  drop.archived
+                                    ? "Make visible again on Discover"
+                                    : "Hide from Discover for new buyers (existing buyers keep lifetime access)"
+                                }
+                                onClick={() =>
+                                  updateStudioItemMutation.mutate({
+                                    slug: drop.slug,
+                                    patch: { archived: !drop.archived },
+                                  })
+                                }
+                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                                  drop.archived
+                                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
+                                    : "border-slate-700 bg-slate-950/70 text-slate-300 hover:border-amber-400/40 hover:text-amber-200"
+                                }`}
+                              >
+                                {drop.archived ? (
+                                  <>
+                                    <Eye className="h-3.5 w-3.5" />
+                                    Republish
+                                  </>
+                                ) : (
+                                  <>
+                                    <Archive className="h-3.5 w-3.5" />
+                                    Unpublish
+                                  </>
+                                )}
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
