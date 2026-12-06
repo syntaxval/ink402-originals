@@ -9,6 +9,7 @@ import {
   Fingerprint,
   KeyRound,
   Loader2,
+  Pencil,
   QrCode,
   RefreshCw,
   ShieldAlert,
@@ -70,6 +71,8 @@ export function DevicesModal({
   const queryClient = useQueryClient();
 
   const [privateLabels, setPrivateLabels] = useState<Record<string, string>>(loadPrivateLabels);
+  const [editingSignerId, setEditingSignerId] = useState<string | null>(null);
+  const [editingLabelValue, setEditingLabelValue] = useState("");
   const [newDeviceName, setNewDeviceName] = useState("My Phone");
   const [pairingCode, setPairingCode] = useState<string | null>(null);
   const [pairingExpiresAtMs, setPairingExpiresAtMs] = useState<number | null>(null);
@@ -450,22 +453,23 @@ export function DevicesModal({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {signers.map((s) => {
+                  {signers.map((s, idx) => {
                     const isCurrent = s.signerId === passkeyWallet.credentialId;
-                    const displayLabel =
-                      privateLabels[s.signerId] ??
-                      (isCurrent
-                        ? "This Device"
-                        : s.kind === "ed25519"
-                          ? "Emergency Recovery Card"
-                          : "Linked Passkey");
+                    const defaultLabel =
+                      s.kind === "ed25519"
+                        ? "Emergency Recovery Card"
+                        : idx === 0
+                          ? "Primary Passkey"
+                          : `Passkey #${idx + 1}`;
+                    const displayLabel = privateLabels[s.signerId] ?? defaultLabel;
+                    const isEditing = editingSignerId === s.signerId;
                     const isLastSigner = signers.length <= 1;
                     return (
                       <div
                         key={s.signerId}
                         className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
                           <div
                             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                               s.kind === "ed25519"
@@ -479,15 +483,68 @@ export function DevicesModal({
                               <Fingerprint className="h-4 w-4" />
                             )}
                           </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
-                              <span className="truncate">{displayLabel}</span>
-                              {isCurrent && (
-                                <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
-                                  This Device
-                                </span>
-                              )}
-                            </div>
+                          <div className="min-w-0 flex-1">
+                            {isEditing ? (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const trimmed = editingLabelValue.trim();
+                                  if (trimmed) {
+                                    setPrivateLabels(savePrivateLabel(s.signerId, trimmed));
+                                  }
+                                  setEditingSignerId(null);
+                                }}
+                                className="flex items-center gap-1.5"
+                              >
+                                <input
+                                  type="text"
+                                  value={editingLabelValue}
+                                  onChange={(e) => setEditingLabelValue(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") setEditingSignerId(null);
+                                  }}
+                                  placeholder={defaultLabel}
+                                  maxLength={48}
+                                  className="w-full max-w-[190px] rounded-lg border border-amber-400/50 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:outline-none"
+                                />
+                                <button
+                                  type="submit"
+                                  aria-label="Save key name"
+                                  className="cursor-pointer rounded-md bg-amber-400/20 p-1 text-amber-300 hover:bg-amber-400/30"
+                                >
+                                  <Check className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Cancel rename"
+                                  onClick={() => setEditingSignerId(null)}
+                                  className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </form>
+                            ) : (
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                                <span className="truncate">{displayLabel}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`Rename ${displayLabel}`}
+                                  title="Rename key (saved privately in this browser)"
+                                  onClick={() => {
+                                    setEditingSignerId(s.signerId);
+                                    setEditingLabelValue(displayLabel);
+                                  }}
+                                  className="cursor-pointer rounded p-0.5 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                                {isCurrent && (
+                                  <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
+                                    This Device
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <div className="truncate font-mono text-[10px] text-slate-500">
                               {s.kind === "ed25519" ? "Ed25519 Backup" : "WebAuthn P-256"} ·{" "}
                               {s.signerId.slice(0, 14)}…
