@@ -415,14 +415,18 @@ export function CreatorStudio({
                                     : "border-rose-500/35 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
                                 }`}
                               >
-                                {cancelAuctionMutation.isPending ? (
+                                {cancelAuctionMutation.isPending &&
+                                cancelAuctionMutation.variables === drop.slug ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 ) : (
                                   <Ban className="h-3.5 w-3.5" />
                                 )}
-                                {confirmCancelSlug === drop.slug
-                                  ? "Click to confirm refund"
-                                  : "Cancel & Refund"}
+                                {cancelAuctionMutation.isPending &&
+                                cancelAuctionMutation.variables === drop.slug
+                                  ? "Refunding…"
+                                  : confirmCancelSlug === drop.slug
+                                    ? "Click to confirm refund"
+                                    : "Cancel & Refund"}
                               </button>
                             )
                           ) : (
