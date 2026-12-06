@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 from pydantic import BaseModel
 
 from audio_watermark import embed_audio, extract_audio
@@ -169,17 +169,7 @@ async def generate_preview(
     orig_w, orig_h = img.size
     preview = img.copy()
     preview.thumbnail((640, 420), Image.Resampling.LANCZOS)
-    preview = preview.filter(ImageFilter.GaussianBlur(radius=6))
-    pw, ph = preview.size
-    draw = ImageDraw.Draw(preview, "RGBA")
-    band_h = max(44, ph // 5)
-    y0 = (ph - band_h) // 2
-    draw.rectangle((0, y0, pw, y0 + band_h), fill=(2, 6, 23, 175))
-    draw.text(
-        (24, y0 + band_h // 2 - 6),
-        f"INK402 PREVIEW  -  UNLOCK MASTER FOR {price_usdc} USDC",
-        fill=(254, 240, 138, 245),
-    )
+    preview = preview.filter(ImageFilter.GaussianBlur(radius=8))
 
     buf = io.BytesIO()
     preview.save(buf, format="PNG", optimize=True)

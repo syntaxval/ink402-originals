@@ -23,6 +23,7 @@ import { createAccountsRouter } from "./routes/accounts.js";
 import { createAuctionsRouter } from "./routes/auctions.js";
 import { createForensicsRouter } from "./routes/forensics.js";
 import { createLedgerRouter } from "./routes/ledger.js";
+import { buildMediaUrl, createMediaRouter, getAutographedFileSize } from "./routes/media.js";
 import { createPairingRouter } from "./routes/pairing.js";
 import { createPasskeyRouter } from "./routes/passkey.js";
 import { createStudioRouter } from "./routes/studio.js";
@@ -58,8 +59,9 @@ export function createApp(options: CreateAppOptions = {}) {
   const mode: "live" | "simulated" =
     options.mode ?? (process.env.INK402_MODE === "simulated" ? "simulated" : "live");
 
+  const usePostgres = mode === "live" || process.env.INK402_SIM_PERSIST === "1";
   const store: Ink402Store =
-    options.store ?? (mode === "live" ? new PostgresStore() : new MemoryStore());
+    options.store ?? (usePostgres ? new PostgresStore() : new MemoryStore());
 
   const app = new Hono();
   const relayer = mode === "live" ? new StellarTestnetRelayer(store) : null;
@@ -120,6 +122,22 @@ export function createApp(options: CreateAppOptions = {}) {
   app.route("/api/auctions", createAuctionsRouter(routeDeps));
   app.route("/api", createStudioRouter(routeDeps));
   app.route("/api", createForensicsRouter({ store, ensureSeeded }));
+  app.route("/api/media", createMediaRouter());
+
+  function resolveBinaryMediaUrl(item: SeededCatalogItem, autographId: string): string | undefined {
+    const ext =
+      item.kind === "video"
+        ? "mp4"
+        : item.kind === "audio"
+          ? "m4a"
+          : item.kind === "photo"
+            ? "png"
+            : null;
+    if (!ext) return undefined;
+    return getAutographedFileSize(autographId, ext) > 0
+      ? buildMediaUrl(autographId, ext)
+      : undefined;
+  }
 
   app.get("/api/splitter", async (c) => {
     await ensureSeeded();
@@ -210,7 +228,17 @@ export function createApp(options: CreateAppOptions = {}) {
       }
     }
 
-    const wallet = simDemoWallets.get(address);
+    let wallet = simDemoWallets.get(address);
+    if (!wallet && process.env.INK402_SIM_PERSIST === "1") {
+      // Auto-provision a $500 simulated balance for any existing Passkey or Demo address in `pnpm dev:sim`
+      const provisioned: DemoWalletState = {
+        address,
+        balanceAtomic: BigInt(usdcToAtomicUnits("500.00")),
+        createdAtIso: new Date().toISOString(),
+      };
+      simDemoWallets.set(address, provisioned);
+      wallet = provisioned;
+    }
     if (!wallet) {
       return c.json({ error: "Demo wallet not found" }, 404);
     }
@@ -616,6 +644,7 @@ export function createApp(options: CreateAppOptions = {}) {
             record.txHash,
             record.autographId,
           );
+          const mediaUrl = resolveBinaryMediaUrl(item, record.autographId);
           return c.json({
             item: {
               slug: item.slug,
@@ -624,7 +653,8 @@ export function createApp(options: CreateAppOptions = {}) {
               mimeType: item.mimeType,
               accessMode: item.accessMode,
             },
-            content: stampedContent,
+            content: mediaUrl ? "" : stampedContent,
+            mediaUrl,
             reusedEntitlement: true,
             autograph: existingAutograph,
           });
@@ -651,6 +681,7 @@ export function createApp(options: CreateAppOptions = {}) {
           record.txHash,
           record.autographId,
         );
+        const mediaUrl = resolveBinaryMediaUrl(item, record.autographId);
         return c.json({
           item: {
             slug: item.slug,
@@ -659,7 +690,8 @@ export function createApp(options: CreateAppOptions = {}) {
             mimeType: item.mimeType,
             accessMode: item.accessMode,
           },
-          content: stampedContent,
+          content: mediaUrl ? "" : stampedContent,
+          mediaUrl,
           reusedEntitlement: true,
           autograph: existingAutograph,
         });
@@ -785,6 +817,7 @@ export function createApp(options: CreateAppOptions = {}) {
         return c.json({ error: "Payment nonce already settled (replay blocked)" }, 409);
       }
       const expectedAmountUsdc = calculateCurrentPriceUsdc(item.pricing);
+
       let settled: Awaited<ReturnType<StellarTestnetRelayer["settleGaslessPaymentXdr"]>>;
       try {
         if (payload.authEntryXdr && payload.webauthn && payload.payer.startsWith("C")) {
@@ -873,6 +906,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
       c.header(X402_HEADERS.paymentResponse, encodeHeaderJson(receipt));
 
+      const mediaUrl = resolveBinaryMediaUrl(item, autographId);
       return c.json({
         item: {
           slug: item.slug,
@@ -881,7 +915,8 @@ export function createApp(options: CreateAppOptions = {}) {
           mimeType: item.mimeType,
           accessMode: item.accessMode,
         },
-        content: stampedContent,
+        content: mediaUrl ? "" : stampedContent,
+        mediaUrl,
         reusedEntitlement: false,
         receipt,
         autograph,
@@ -889,16 +924,27 @@ export function createApp(options: CreateAppOptions = {}) {
       });
     }
 
-    // 4. Simulated offline sandbox mode (used in fast Vitest unit tests)
+    // 4. Simulated offline sandbox mode (used in fast Vitest unit tests & `pnpm dev:sim` UI harness)
     const result = await verifyPaymentHeaderAndSettle({
       rawPaymentHeader: paymentHeader,
       item,
       usedNonces: simUsedNonces,
       demoWallets: simDemoWallets,
+      useSidecar: process.env.INK402_SIM_PERSIST === "1",
     });
 
     if (!result.ok) {
       return c.json({ error: result.error }, result.status);
+    }
+
+    const simSettleMs = Math.max(
+      0,
+      Number.parseInt(process.env.INK402_SIM_SETTLE_MS ?? "0", 10) || 0,
+    );
+    const mediaUrl = resolveBinaryMediaUrl(item, result.autograph.autographId);
+
+    if (simSettleMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, simSettleMs));
     }
 
     await store.saveAutograph(result.autograph);
@@ -918,7 +964,9 @@ export function createApp(options: CreateAppOptions = {}) {
       c.header(X402_HEADERS.entitlementToken, entitlementToken);
     }
 
-    c.header(X402_HEADERS.paymentResponse, encodeHeaderJson(result.receipt));
+    const finalSimReceipt =
+      simSettleMs > 0 ? { ...result.receipt, settlementMs: simSettleMs } : result.receipt;
+    c.header(X402_HEADERS.paymentResponse, encodeHeaderJson(finalSimReceipt));
 
     return c.json({
       item: {
@@ -928,9 +976,10 @@ export function createApp(options: CreateAppOptions = {}) {
         mimeType: item.mimeType,
         accessMode: item.accessMode,
       },
-      content: result.stampedContent,
+      content: mediaUrl ? "" : result.stampedContent,
+      mediaUrl,
       reusedEntitlement: false,
-      receipt: result.receipt,
+      receipt: finalSimReceipt,
       autograph: result.autograph,
       entitlementToken,
     });

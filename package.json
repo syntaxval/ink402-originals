@@ -7,6 +7,7 @@
   "packageManager": "pnpm@11.28.11",
   "scripts": {
     "dev": "pnpm --parallel --filter @ink402/api --filter @ink402/web dev",
+    "dev:sim": "INK402_MODE=simulated INK402_SIM_SETTLE_MS=5000 INK402_SIM_PERSIST=1 pnpm --parallel --filter @ink402/api --filter @ink402/web dev",
     "dev:all": "pnpm --parallel run dev:autograph & pnpm dev",
     "dev:api": "pnpm --filter @ink402/api dev",
     "dev:web": "pnpm --filter @ink402/web dev",

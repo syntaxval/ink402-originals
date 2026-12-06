@@ -862,6 +862,7 @@ export interface UnlockResult {
     accessMode: string;
   };
   content: string;
+  mediaUrl?: string;
   reusedEntitlement: boolean;
   receipt?: PaymentReceipt;
   autograph?: {
@@ -1262,8 +1263,21 @@ export async function unlockItemWithX402(params: {
       authEntryHash: signed.authEntryHashHex,
       mode: "testnet_simulated" as const,
     });
+  } else if (signer instanceof PasskeySigner) {
+    // Simulated local dev harness (`pnpm dev:sim`) — bypasses live Soroban RPC while testing UI & streaming
+    encodedSignature = encodeBase64Json({
+      x402Version: 2 as const,
+      scheme: "exact" as const,
+      network: requirement.network,
+      payer,
+      nonce,
+      expirationLedger,
+      signature: "simulated-passkey-sig",
+      authEntryHash: nonce,
+      mode: "testnet_simulated" as const,
+    });
   } else {
-    throw new Error("Passkey Smart Account requires live Stellar Testnet mode");
+    throw new Error("Hardware Ledger requires live Stellar Testnet mode");
   }
 
   // 3. Retry with PAYMENT-SIGNATURE -> Relayer submits real FeeBumpTransaction (~5s on Testnet!)
@@ -1282,6 +1296,7 @@ export async function unlockItemWithX402(params: {
   }
 
   const result = (await secondRes.json()) as UnlockResult;
+
   const secs = result.receipt ? (result.receipt.settlementMs / 1000).toFixed(1) : "0.0";
   const settledSplit = result.receipt?.split
     ? ` (Soroban split: ${result.receipt.split.creatorAmountUsdc} creator${Number(result.receipt.split.tipUsdc) > 0 ? ` incl. ${result.receipt.split.tipUsdc} tip` : ""} + ${result.receipt.split.feeAmountUsdc} treasury)`

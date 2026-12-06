@@ -753,17 +753,9 @@ export class StellarTestnetRelayer {
     };
   }
 
-  private async submitSorobanTx(
-    tx: Transaction | ReturnType<typeof TransactionBuilder.buildFeeBumpTransaction>,
+  private async waitForSorobanTx(
+    txHash: string,
   ): Promise<{ txHash: string; ledger: number; returnValue?: xdr.ScVal }> {
-    const sendRes = await this.sorobanRpc.sendTransaction(tx);
-    if (sendRes.status === "ERROR") {
-      throw new Error(
-        `Soroban RPC rejected transaction: ${sendRes.errorResult?.toXDR("base64") ?? sendRes.status}`,
-      );
-    }
-
-    const txHash = sendRes.hash;
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       const txStatus = await this.sorobanRpc.getTransaction(txHash);
@@ -777,6 +769,18 @@ export class StellarTestnetRelayer {
     }
 
     throw new Error(`Timed out waiting for Soroban transaction finality (hash=${txHash})`);
+  }
+
+  private async submitSorobanTx(
+    tx: Transaction | ReturnType<typeof TransactionBuilder.buildFeeBumpTransaction>,
+  ): Promise<{ txHash: string; ledger: number; returnValue?: xdr.ScVal }> {
+    const sendRes = await this.sorobanRpc.sendTransaction(tx);
+    if (sendRes.status === "ERROR") {
+      throw new Error(
+        `Soroban RPC rejected transaction: ${sendRes.errorResult?.toXDR("base64") ?? sendRes.status}`,
+      );
+    }
+    return this.waitForSorobanTx(sendRes.hash);
   }
 
   getPasskeyConfig(): { rpId: string } {

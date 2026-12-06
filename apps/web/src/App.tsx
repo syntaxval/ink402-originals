@@ -19,6 +19,7 @@ import { DevInspectorDrawer } from "./components/DevInspectorDrawer.js";
 import { DevicesModal } from "./components/DevicesModal.js";
 import { DiscoverHero } from "./components/DiscoverHero.js";
 import { HardwareVaultDrawer } from "./components/HardwareVaultDrawer.js";
+import { MediaLightboxModal } from "./components/MediaLightboxModal.js";
 import { Navbar } from "./components/Navbar.js";
 import { PairDevicePage } from "./components/PairDevicePage.js";
 import { RecoverWalletModal } from "./components/RecoverWalletModal.js";
@@ -62,6 +63,10 @@ export function App() {
   const [demoAccount, setDemoAccount] = useState<DemoAccountResponse | null>(null);
   const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletState | null>(null);
   const [passkeySupported, setPasskeySupported] = useState(false);
+  const [viewerTarget, setViewerTarget] = useState<{
+    item: CatalogItemPreview;
+    unlocked: UnlockResult;
+  } | null>(null);
   const [ledgerSigner, setLedgerSigner] = useState<LedgerWebHidSigner | null>(null);
   const [ledgerStatus, setLedgerStatus] = useState<LedgerAccountStatus | null>(null);
   const [ledgerHwStatus, setLedgerHwStatus] = useState<LedgerHardwareStatus>(() =>
@@ -950,6 +955,9 @@ export function App() {
                   unlockStage={unlockingSlug === item.slug ? unlockStage : null}
                   isBiddingThis={biddingSlug === item.slug}
                   onUnlock={(target) => unlockMutation.mutate(target)}
+                  onOpenViewer={(targetItem, targetUnlocked) =>
+                    setViewerTarget({ item: targetItem, unlocked: targetUnlocked })
+                  }
                   onPlaceBid={(slug, amountUsdc) => bidMutation.mutate({ slug, amountUsdc })}
                   onSettleAuction={(target) => settleAuctionMutation.mutate(target)}
                 />
@@ -986,6 +994,14 @@ export function App() {
         onUpgradePasskey={() => startPasskeyMutation.mutate()}
         isUpgradingPasskey={startPasskeyMutation.isPending}
       />
+
+      {viewerTarget && (
+        <MediaLightboxModal
+          item={viewerTarget.item}
+          unlocked={viewerTarget.unlocked}
+          onClose={() => setViewerTarget(null)}
+        />
+      )}
 
       <RecoverWalletModal
         open={showRecoverModal}

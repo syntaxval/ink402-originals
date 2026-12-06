@@ -123,3 +123,91 @@ def test_video_64bit_ab_ingest_instant_stitch_and_leak_verify() -> None:
         v2 = verify_video_ab(reenc_leak.read_bytes())
         assert v2.detected is True
         assert v2.autograph_id == buyer2_id
+
+
+def test_video_ab_preserves_audio_duration_and_monotonic_timestamps() -> None:
+    with tempfile.TemporaryDirectory() as tmp_str:
+        tmp = Path(tmp_str)
+        src = tmp / "with_audio.mp4"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=duration=6.5:size=320x240:rate=24",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=6.5",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                str(src),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        ingested = ingest_video_ab(src.read_bytes(), "audio-clip", "2.00", tmp / "ab_store")
+        assert 6.3 <= ingested.duration_sec <= 6.7
+
+        aid = "a1b2c3d4e5f60718"
+        stitched = stitch_video_ab("audio-clip", aid, tmp / "ab_store")
+        out_mp4 = tmp / "stitched.mp4"
+        out_mp4.write_bytes(stitched.video_bytes)
+
+        # Verify audio and video streams are both present AND in exact duration sync (< 80ms drift)
+        import json as _json
+
+        streams_json = _json.loads(
+            subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_type,duration",
+                    "-of",
+                    "json",
+                    str(out_mp4),
+                ],
+                text=True,
+            )
+        )
+        durs = {s["codec_type"]: float(s["duration"]) for s in streams_json["streams"]}
+        assert "video" in durs and "audio" in durs
+        assert abs(durs["video"] - durs["audio"]) < 0.08, f"A/V drift detected: {durs}"
+
+        # Verify strictly monotonic video frame PTS with no giant frozen gaps
+        pts_out = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "packet=pts_time",
+                "-of",
+                "csv=p=0",
+                str(out_mp4),
+            ],
+            text=True,
+        )
+        pts = [float(x) for x in pts_out.splitlines() if x.strip()]
+        assert len(pts) >= 128
+        deltas = [pts[i + 1] - pts[i] for i in range(len(pts) - 1)]
+        assert all(d > 0 for d in deltas), "PTS must be strictly increasing"
+        assert max(deltas) < 0.15, f"Unexpected PTS jump/freeze detected: max delta={max(deltas)}"
+
+        # Forensic extraction still 100% intact
+        v = verify_video_ab(stitched.video_bytes)
+        assert v.detected is True
+        assert v.autograph_id == aid

@@ -291,6 +291,7 @@ export async function verifyPaymentHeaderAndSettle(params: {
   item: SeededCatalogItem;
   usedNonces: Set<string>;
   demoWallets: Map<string, DemoWalletState>;
+  useSidecar?: boolean;
 }): Promise<
   | { ok: true; receipt: PaymentReceipt; stampedContent: string; autograph: AutographRecord }
   | { ok: false; status: 400 | 402 | 409; error: string }
@@ -344,13 +345,17 @@ export async function verifyPaymentHeaderAndSettle(params: {
     expirationLedger: sigPayload.expirationLedger,
   });
 
-  const validSig = await verifyEd25519AuthEntrySignature(
-    sigPayload.payer,
-    messageBytes,
-    sigPayload.signature,
-  );
-  if (!validSig) {
-    return { ok: false, status: 402, error: "Invalid Ed25519 signature for payment challenge" };
+  const isSimulatedPasskey =
+    sigPayload.payer.startsWith("C") && sigPayload.mode === "testnet_simulated";
+  if (!isSimulatedPasskey) {
+    const validSig = await verifyEd25519AuthEntrySignature(
+      sigPayload.payer,
+      messageBytes,
+      sigPayload.signature,
+    );
+    if (!validSig) {
+      return { ok: false, status: 402, error: "Invalid Ed25519 signature for payment challenge" };
+    }
   }
 
   // If paying from a provisioned Demo Sandbox wallet, enforce & deduct balance
@@ -369,11 +374,9 @@ export async function verifyPaymentHeaderAndSettle(params: {
     .update(`${sigPayload.authEntryHash}:${sigPayload.nonce}:${Date.now()}`)
     .digest("hex");
 
-  const { stampedContent, autographId, autographedSha256 } = stampContentWithAutograph(
-    params.item,
-    sigPayload.payer,
-    txHash,
-  );
+  const { stampedContent, autographId, autographedSha256 } = params.useSidecar
+    ? await stampContentWithAutographAsync(params.item, sigPayload.payer, txHash)
+    : stampContentWithAutograph(params.item, sigPayload.payer, txHash);
 
   const settledAtIso = new Date().toISOString();
   const autograph: AutographRecord = {

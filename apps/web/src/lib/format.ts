@@ -50,6 +50,27 @@ export function getEffectiveTipUsdc(
 
 export function downloadUnlockedItem(item: CatalogItemPreview, unlocked: UnlockResult): void {
   const a = document.createElement("a");
+
+  // Binary HTTP streaming fast path (zero base64 decoding!)
+  if (unlocked.mediaUrl) {
+    const ext =
+      item.kind === "video"
+        ? "mp4"
+        : item.kind === "audio"
+          ? "m4a"
+          : item.kind === "photo"
+            ? "png"
+            : "bin";
+    const filename = `${item.slug}-autographed.${ext}`;
+    const sep = unlocked.mediaUrl.includes("?") ? "&" : "?";
+    a.href = `${unlocked.mediaUrl}${sep}download=${encodeURIComponent(filename)}`;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return;
+  }
+
   let blob: Blob;
   let ext: string;
 

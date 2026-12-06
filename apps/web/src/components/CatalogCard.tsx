@@ -8,6 +8,7 @@ import {
   Heart,
   Loader2,
   Lock,
+  Maximize2,
   Play,
   ShieldCheck,
   Unlock,
@@ -32,6 +33,7 @@ export interface CatalogCardProps {
   unlockStage: UnlockStage | null;
   isBiddingThis: boolean;
   onUnlock: (item: CatalogItemPreview) => void;
+  onOpenViewer?: (item: CatalogItemPreview, unlocked: UnlockResult) => void;
   onPlaceBid: (slug: string, amountUsdc: string) => void;
   onSettleAuction: (item: CatalogItemPreview) => void;
 }
@@ -50,6 +52,7 @@ export function CatalogCard({
   unlockStage,
   isBiddingThis,
   onUnlock,
+  onOpenViewer,
   onPlaceBid,
   onSettleAuction,
 }: CatalogCardProps) {
@@ -147,45 +150,66 @@ export function CatalogCard({
             Loading your copy…
           </div>
         ) : unlocked ? (
-          item.kind === "photo" ? (
-            <img
-              src={
-                unlocked.content.startsWith("data:")
-                  ? unlocked.content
-                  : `data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`
-              }
-              alt={item.title}
-              className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.02]"
-            />
-          ) : item.kind === "video" ? (
-            <video
-              src={unlocked.content}
-              controls
-              playsInline
-              className="h-full w-full bg-black object-contain"
-            >
-              <track kind="captions" />
-            </video>
-          ) : item.kind === "audio" ? (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-gradient-to-br from-rose-950/50 via-slate-950 to-amber-950/30 px-5 pt-8">
-              <div className="flex items-end gap-1 h-7">
-                {[45, 85, 60, 100, 70, 90, 50, 75, 40].map((h) => (
-                  <span
-                    key={h}
-                    style={{ height: `${h}%` }}
-                    className="w-1 rounded-full bg-rose-400/80"
-                  />
-                ))}
+          <button
+            type="button"
+            onClick={() => onOpenViewer?.(item, unlocked)}
+            aria-label={`Open ${item.title} in viewer`}
+            className="group/stage relative block h-full w-full cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+          >
+            {item.kind === "photo" ? (
+              <img
+                src={
+                  unlocked.mediaUrl ??
+                  (unlocked.content.startsWith("data:")
+                    ? unlocked.content
+                    : `data:image/svg+xml;utf8,${encodeURIComponent(unlocked.content)}`)
+                }
+                alt={item.title}
+                className="h-full w-full object-cover transition duration-500 group-hover/stage:scale-[1.03]"
+              />
+            ) : item.kind === "video" ? (
+              <div className="relative h-full w-full bg-black">
+                <video
+                  src={unlocked.mediaUrl ?? unlocked.content}
+                  preload="metadata"
+                  muted
+                  playsInline
+                  className="h-full w-full bg-black object-cover transition duration-500 group-hover/stage:scale-[1.02]"
+                >
+                  <track kind="captions" />
+                </video>
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 transition group-hover/stage:bg-black/35">
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/25 bg-slate-950/75 text-white shadow-xl backdrop-blur-md transition duration-200 group-hover/stage:scale-110 group-hover/stage:bg-amber-400 group-hover/stage:text-slate-950">
+                    <Play className="ml-0.5 h-6 w-6 fill-current" />
+                  </span>
+                </div>
               </div>
-              <audio src={unlocked.content} controls className="w-full h-9">
-                <track kind="captions" />
-              </audio>
-            </div>
-          ) : (
-            <pre className="h-full w-full overflow-auto bg-slate-950 px-5 pb-4 pt-12 font-mono text-[11px] leading-relaxed text-slate-200 whitespace-pre-wrap">
-              {unlocked.content}
-            </pre>
-          )
+            ) : item.kind === "audio" ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-rose-950/50 via-slate-950 to-amber-950/30 px-5 pt-6">
+                <div className="flex h-10 items-end gap-1">
+                  {[45, 85, 60, 100, 70, 90, 50, 75, 40].map((h) => (
+                    <span
+                      key={h}
+                      style={{ height: `${h}%` }}
+                      className="w-1.5 rounded-full bg-rose-400/85 transition group-hover/stage:bg-amber-300"
+                    />
+                  ))}
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/70 px-3 py-1 text-[11px] font-medium text-slate-100 backdrop-blur-md">
+                  <Play className="h-3 w-3 fill-current" />
+                  Open Audio Player
+                </span>
+              </div>
+            ) : (
+              <pre className="h-full w-full overflow-hidden bg-slate-950 px-5 pb-4 pt-12 font-mono text-[11px] leading-relaxed text-slate-200 whitespace-pre-wrap">
+                {unlocked.content}
+              </pre>
+            )}
+            <span className="pointer-events-none absolute bottom-3 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/75 px-2.5 py-1 text-[10px] font-medium text-slate-200 opacity-0 backdrop-blur-md transition duration-200 group-hover/stage:opacity-100">
+              <Maximize2 className="h-3 w-3" />
+              {item.kind === "video" ? "Watch" : item.kind === "photo" ? "Expand" : "Open"}
+            </span>
+          </button>
         ) : previewImage ? (
           <img
             src={previewImage}
