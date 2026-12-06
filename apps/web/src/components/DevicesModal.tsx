@@ -1,4 +1,4 @@
-import { PasskeySigner, SessionKeySigner } from "@ink402/signers";
+import { PasskeySigner } from "@ink402/signers";
 import { StrKey } from "@stellar/stellar-sdk";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useId, useRef, useState } from "react";
+import { deriveKeypairFromRecoveryPhrase, generateRecoveryPhrase } from "../lib/recovery-phrase.js";
 import {
   addPasskeySignerOnChain,
   completePairingTicket,
@@ -80,8 +81,10 @@ export function DevicesModal({
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [pairingState, setPairingState] = useState<PairingTicketState | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedPhrase, setCopiedPhrase] = useState(false);
   const [recoveryCard, setRecoveryCard] = useState<{
     signerId: string;
+    phrase: string;
     publicKey: string;
     secretKey: string;
     contractId: string;
@@ -259,10 +262,9 @@ export function DevicesModal({
   const createRecoveryCardMutation = useMutation({
     mutationFn: async () => {
       if (!passkeyWallet) throw new Error("Create a Touch ID Passkey wallet first.");
-      // Generate Ed25519 Emergency Recovery Key purely in the browser (secret never leaves client!)
-      const recoverySession = new SessionKeySigner();
-      const publicKey = await recoverySession.getAddress();
-      const secretKey = recoverySession.getSecretKey();
+      // Generate a 12-word BIP-39 / SEP-0005 recovery phrase purely in the browser (never sent to server!)
+      const phrase = generateRecoveryPhrase();
+      const { publicKey, secretKey } = await deriveKeypairFromRecoveryPhrase(phrase, 0);
       const rawPubBytes = StrKey.decodeEd25519PublicKey(publicKey);
       const publicKeyHex = Array.from(rawPubBytes, (b) => b.toString(16).padStart(2, "0")).join("");
       const signerId = `recovery-${publicKey.slice(-8).toLowerCase()}`;
@@ -281,6 +283,7 @@ export function DevicesModal({
 
       return {
         signerId,
+        phrase,
         publicKey,
         secretKey,
         contractId: passkeyWallet.contractId,
@@ -308,16 +311,25 @@ export function DevicesModal({
 
   function downloadRecoveryCard() {
     if (!recoveryCard) return;
+    const words = recoveryCard.phrase.split(" ");
+    const numberedWords = words.map((w, idx) => `${String(idx + 1).padStart(2, " ")}. ${w}`);
     const text = [
       "ink402 — EMERGENCY RECOVERY CARD (KEEP OFFLINE & PRIVATE)",
       "=========================================================",
-      `Smart Account (C...): ${recoveryCard.contractId}`,
-      `Recovery Signer ID:   ${recoveryCard.signerId}`,
-      `Recovery Public Key:  ${recoveryCard.publicKey}`,
-      `Recovery Secret Key:  ${recoveryCard.secretKey}`,
+      `Account Safe ID:        ${recoveryCard.contractId}`,
+      `Recovery Signer ID:     ${recoveryCard.signerId}`,
       "",
-      "Store this card safely offline. Anyone with the Recovery Secret Key",
-      "can authorize transactions or add a new passkey to your smart safe.",
+      "12-Word Recovery Phrase (keep in exact order):",
+      `12-Word Recovery Phrase: ${recoveryCard.phrase}`,
+      "",
+      ...numberedWords,
+      "",
+      "Advanced Backup Key (derived from the 12 words above):",
+      `Recovery Public Key:    ${recoveryCard.publicKey}`,
+      `Recovery Secret Key:    ${recoveryCard.secretKey}`,
+      "",
+      "Store this card safely offline (paper or password manager).",
+      "Anyone with these 12 words can restore access to your safe.",
     ].join("\n");
     const blob = new Blob([text], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
@@ -691,29 +703,59 @@ export function DevicesModal({
               )}
             </section>
 
-            {/* 3. Emergency Recovery Card (Ed25519 Backup Signer) */}
+            {/* 3. Emergency Recovery Card (12-Word Recovery Phrase) */}
             <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 text-emerald-400" />
                 <h2 className="text-xs font-semibold text-slate-100">
-                  1-Time Emergency Recovery Card
+                  12-Word Emergency Recovery Card
                 </h2>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-400">
-                Generates a backup Ed25519 key purely in your browser (never sent to our server) and
-                registers its public key on your safe so you can recover even if all passkey devices
-                are lost.
+                Generates a personal 12-word recovery phrase purely in your browser (never sent to
+                our server) so you can restore your safe even if all your devices are lost.
               </p>
 
               {recoveryCard ? (
-                <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 font-mono text-[11px]">
-                  <div className="font-sans text-xs font-semibold text-emerald-200">
-                    Recovery Card Registered On-Chain ✓
+                <div className="space-y-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-emerald-200">
+                      Recovery Phrase Active ✓
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(recoveryCard.phrase);
+                        setCopiedPhrase(true);
+                        setTimeout(() => setCopiedPhrase(false), 2000);
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/30 bg-slate-950/60 px-2 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+                    >
+                      {copiedPhrase ? (
+                        <Check className="h-3 w-3 text-emerald-300" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedPhrase ? "Copied" : "Copy 12 Words"}
+                    </button>
                   </div>
-                  <div className="truncate text-slate-300">
-                    <span className="text-slate-500">Secret:</span> {recoveryCard.secretKey}
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+                    {recoveryCard.phrase
+                      .split(" ")
+                      .map((word, idx) => ({ slot: idx + 1, word }))
+                      .map((entry) => (
+                        <div
+                          key={`word-${entry.slot}`}
+                          className="flex items-center gap-1.5 rounded-lg border border-emerald-500/20 bg-slate-950/75 px-2 py-1.5"
+                        >
+                          <span className="w-4 text-right text-[10px] text-slate-500">
+                            {entry.slot}.
+                          </span>
+                          <span className="font-medium text-slate-100">{entry.word}</span>
+                        </div>
+                      ))}
                   </div>
-                  <div className="flex items-center gap-2 pt-1 font-sans">
+                  <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
                       onClick={downloadRecoveryCard}
@@ -743,12 +785,12 @@ export function DevicesModal({
                   {createRecoveryCardMutation.isPending ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Approve with Touch ID…
+                      Confirm on your device…
                     </>
                   ) : (
                     <>
                       <KeyRound className="h-4 w-4" />
-                      Generate Emergency Recovery Card
+                      Generate 12-Word Recovery Card
                     </>
                   )}
                 </button>
