@@ -1181,6 +1181,44 @@ export class StellarTestnetRelayer {
   }
 
   /**
+   * Background $0-gas Stellar anchor for a cryptographically attested @handle -> wallet binding.
+   * Posts a lightweight manageData / memo-hash proof from the relayer so the attestation
+   * has a permanent, publicly verifiable Stellar ledger timestamp & explorer URL.
+   */
+  async anchorHandleAttestation(
+    handle: string,
+    walletAddress: string,
+    creatorSlugs: string[],
+  ): Promise<{ txHash: string; explorerUrl: string }> {
+    const init = await this.ensureInitialized(creatorSlugs);
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const commitment = createHash("sha256")
+      .update(`ink402:handle:@${handle.toLowerCase()}:${walletAddress}`)
+      .digest();
+
+    const tx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        Operation.manageData({
+          name: `ink402:@${handle.toLowerCase()}`.slice(0, 64),
+          value: commitment,
+        }),
+      )
+      .addMemo(Memo.hash(commitment))
+      .setTimeout(30)
+      .build();
+
+    tx.sign(init.relayerKeypair);
+    const submitted = await this.horizon.submitTransaction(tx);
+    return {
+      txHash: submitted.hash,
+      explorerUrl: getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, submitted.hash),
+    };
+  }
+
+  /**
    * Attach a browser WebAuthn secp256r1 assertion to the SorobanAuthorizationEntry,
    * verify it on-chain via PasskeyAccount.__check_auth, and settle Ink402Splitter.pay() gaslessly!
    */

@@ -129,4 +129,82 @@ describe("ink402 x402 API flow", () => {
     const paywallRes = await app.request(`/api/items/${created.item.slug}`);
     expect(paywallRes.status).toBe(402);
   });
+
+  it("attests @handle cryptographically and resolves bidirectionally (@handle <-> wallet)", async () => {
+    const app = createApp({ mode: "simulated" });
+    const signer = new SessionKeySigner();
+    const walletAddress = await signer.getAddress();
+
+    // 1. Request one-time attestation challenge
+    const chalRes = await app.request("/api/accounts/challenge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        walletAddress,
+        action: "claim_handle",
+        handle: "cygnus_dev",
+      }),
+    });
+    expect(chalRes.status).toBe(200);
+    const { challengeHex, statement } = (await chalRes.json()) as {
+      challengeHex: string;
+      statement: string;
+    };
+
+    // 2. Sign statement with Ed25519 key and claim @cygnus_dev
+    const signed = await signer.signAuthEntryPayload(new TextEncoder().encode(statement));
+    const claimRes = await app.request("/api/accounts/claim-handle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        walletAddress,
+        handle: "cygnus_dev",
+        displayName: "Cygnus Creator",
+        email: "creator@example.com",
+        challengeHex,
+        ed25519SignatureBase64: signed.signatureBase64,
+      }),
+    });
+    expect(claimRes.status).toBe(201);
+    const claimed = (await claimRes.json()) as {
+      verified: boolean;
+      profile: { handle: string; walletAddress: string; attestationStatus: string };
+    };
+    expect(claimed.verified).toBe(true);
+    expect(claimed.profile.handle).toBe("cygnus_dev");
+    expect(claimed.profile.attestationStatus).toBe("attested");
+
+    // 3. Bidirectional resolution: @handle -> wallet AND wallet -> @handle
+    const byHandle = await app.request("/api/accounts/resolve/@cygnus_dev");
+    expect(byHandle.status).toBe(200);
+    const handleData = (await byHandle.json()) as {
+      found: boolean;
+      profile: { walletAddress: string };
+    };
+    expect(handleData.found).toBe(true);
+    expect(handleData.profile.walletAddress).toBe(walletAddress);
+
+    const byWallet = await app.request(`/api/accounts/resolve/${walletAddress}`);
+    expect(byWallet.status).toBe(200);
+    const walletData = (await byWallet.json()) as {
+      found: boolean;
+      profile: { handle: string };
+    };
+    expect(walletData.found).toBe(true);
+    expect(walletData.profile.handle).toBe("cygnus_dev");
+
+    // 4. Another wallet cannot steal @cygnus_dev
+    const attacker = new SessionKeySigner();
+    const attackerAddress = await attacker.getAddress();
+    const stealRes = await app.request("/api/accounts/challenge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        walletAddress: attackerAddress,
+        action: "claim_handle",
+        handle: "cygnus_dev",
+      }),
+    });
+    expect(stealRes.status).toBe(409);
+  });
 });

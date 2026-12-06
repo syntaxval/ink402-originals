@@ -237,7 +237,28 @@ export function CatalogCard({
             <h3 className="text-[15px] font-semibold leading-snug tracking-tight text-slate-50">
               {item.title}
             </h3>
-            <p className="mt-0.5 text-xs text-slate-400">by {item.creatorName}</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+              <span>by {item.creatorName}</span>
+              {item.creatorHandle &&
+                (item.creatorAnchorExplorerUrl ? (
+                  <a
+                    href={item.creatorAnchorExplorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Cryptographically attested & anchored on Stellar"
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+                  >
+                    <ShieldCheck className="h-3 w-3" />@{item.creatorHandle}
+                  </a>
+                ) : (
+                  <span
+                    title="Cryptographically attested wallet owner"
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300"
+                  >
+                    <ShieldCheck className="h-3 w-3" />@{item.creatorHandle}
+                  </span>
+                ))}
+            </div>
           </div>
 
           <p className="line-clamp-2 text-xs leading-relaxed text-slate-400">{item.summary}</p>

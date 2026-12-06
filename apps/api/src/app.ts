@@ -24,6 +24,7 @@ import {
   verifyVideoAbWithSidecar,
 } from "./autograph-client.js";
 import { DEMO_CATALOG, type SeededCatalogItem } from "./catalog.js";
+import { createAccountsRouter } from "./routes/accounts.js";
 import { StellarTestnetRelayer } from "./stellar-testnet.js";
 import { type Ink402Store, MemoryStore, PostgresStore } from "./store.js";
 import {
@@ -82,7 +83,7 @@ export function createApp(options: CreateAppOptions = {}) {
     "*",
     cors({
       origin: "*",
-      allowMethods: ["GET", "POST", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
       allowHeaders: [
         "Content-Type",
         X402_HEADERS.paymentSignature,
@@ -106,6 +107,17 @@ export function createApp(options: CreateAppOptions = {}) {
       mode,
       persistence: mode === "live" ? "postgresql" : "memory",
       network: STELLAR_NETWORKS.testnet,
+    }),
+  );
+
+  app.route(
+    "/api/accounts",
+    createAccountsRouter({
+      store,
+      relayer,
+      mode,
+      seededSlugs,
+      ensureSeeded,
     }),
   );
 
@@ -165,6 +177,11 @@ export function createApp(options: CreateAppOptions = {}) {
         publicKeyHex,
         creatorSlugs: seededSlugs,
         initialUsdc: "500.00",
+      });
+      await store.upsertUserProfile({
+        walletAddress: account.contractId,
+        credentialId,
+        publicKeyHex,
       });
       return c.json(account, 201);
     } catch (err) {
@@ -700,7 +717,10 @@ export function createApp(options: CreateAppOptions = {}) {
     const q = c.req.query("q")?.trim().toLowerCase();
     const unlockedSet = new Set(buyer ? await store.listUnlockedSlugs(buyer) : []);
     // Include archived items ONLY for buyers who already own a lifetime license to them
-    const rawItems = await store.listItems({ includeArchived: unlockedSet.size > 0 });
+    const [rawItems, attestedProfiles] = await Promise.all([
+      store.listItems({ includeArchived: unlockedSet.size > 0 }),
+      store.listAttestedProfiles(),
+    ]);
     const visibleItems = rawItems.filter((item) => !item.archived || unlockedSet.has(item.slug));
     const filtered = q
       ? visibleItems.filter(
@@ -709,25 +729,43 @@ export function createApp(options: CreateAppOptions = {}) {
             item.summary.toLowerCase().includes(q) ||
             item.slug.toLowerCase().includes(q) ||
             item.kind.toLowerCase().includes(q) ||
-            item.creatorName.toLowerCase().includes(q),
+            item.creatorName.toLowerCase().includes(q) ||
+            (attestedProfiles[item.creatorAddress]?.handle?.toLowerCase().includes(q) ?? false),
         )
       : visibleItems;
 
-    const items = filtered.map((item) => ({
-      id: item.id,
-      slug: item.slug,
-      title: item.title,
-      creatorName: item.creatorName,
-      creatorAddress: item.creatorAddress,
-      kind: item.kind,
-      accessMode: item.accessMode,
-      pricing: item.pricing,
-      currentPriceUsdc: calculateCurrentPriceUsdc(item.pricing),
-      summary: item.summary,
-      previewPayload: item.previewPayload,
-      autographTier: item.autographTier,
-      unlocked: item.accessMode === "unlock_once" && unlockedSet.has(item.slug),
-    }));
+    const items = filtered.map((item) => {
+      const creatorProfile = attestedProfiles[item.creatorAddress];
+      return {
+        id: item.id,
+        slug: item.slug,
+        title: item.title,
+        creatorName: item.creatorName,
+        creatorAddress: item.creatorAddress,
+        ...(creatorProfile?.handle
+          ? {
+              creatorHandle: creatorProfile.handle,
+              creatorAttestationStatus: creatorProfile.attestationStatus,
+              ...(creatorProfile.anchorTxHash
+                ? {
+                    creatorAnchorExplorerUrl: getStellarExplorerTxUrl(
+                      STELLAR_NETWORKS.testnet,
+                      creatorProfile.anchorTxHash,
+                    ),
+                  }
+                : {}),
+            }
+          : {}),
+        kind: item.kind,
+        accessMode: item.accessMode,
+        pricing: item.pricing,
+        currentPriceUsdc: calculateCurrentPriceUsdc(item.pricing),
+        summary: item.summary,
+        previewPayload: item.previewPayload,
+        autographTier: item.autographTier,
+        unlocked: item.accessMode === "unlock_once" && unlockedSet.has(item.slug),
+      };
+    });
 
     return c.json({ items, mode });
   });
@@ -953,11 +991,17 @@ export function createApp(options: CreateAppOptions = {}) {
 
     const slug = slugify(title);
     const currentPrice = calculateCurrentPriceUsdc(pricing);
+    const requestedCreatorAddress =
+      typeof body.creatorAddress === "string" ? body.creatorAddress.trim() : "";
     const creatorAddress =
-      mode === "live" && relayer
-        ? await relayer.getStudioCreatorAddress(seededSlugs)
-        : (DEMO_CATALOG[0]?.creatorAddress ??
-          "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI");
+      requestedCreatorAddress &&
+      (requestedCreatorAddress.startsWith("C") || requestedCreatorAddress.startsWith("G")) &&
+      requestedCreatorAddress.length === 56
+        ? requestedCreatorAddress
+        : mode === "live" && relayer
+          ? await relayer.getStudioCreatorAddress(seededSlugs)
+          : (DEMO_CATALOG[0]?.creatorAddress ??
+            "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI");
 
     // If English Auction in live mode, register the auction on Soroban Ink402EnglishAuction!
     if (pricing.type === "english_auction" && mode === "live" && relayer) {

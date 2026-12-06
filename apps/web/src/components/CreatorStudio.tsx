@@ -10,7 +10,7 @@ import {
   SearchCheck,
   Upload,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { formatUsd, type StudioSection } from "../lib/format.js";
 import {
   type AutographVerifyResult,
@@ -26,6 +26,9 @@ import { KindIcon } from "./KindIcon.js";
 export interface CreatorStudioProps {
   section: StudioSection;
   onSectionChange: (section: StudioSection) => void;
+  activeAddress: string | null;
+  verifiedHandle?: string | null;
+  verifiedDisplayName?: string | null;
   onPublished: (trace: HttpTraceEntry) => void;
   onError: (message: string | null) => void;
 }
@@ -33,6 +36,9 @@ export interface CreatorStudioProps {
 export function CreatorStudio({
   section,
   onSectionChange,
+  activeAddress,
+  verifiedHandle,
+  verifiedDisplayName,
   onPublished,
   onError,
 }: CreatorStudioProps) {
@@ -46,7 +52,17 @@ export function CreatorStudio({
 
   // Publish New form state
   const [title, setTitle] = useState("");
-  const [creatorName, setCreatorName] = useState("Independent Creator");
+  const [creatorName, setCreatorName] = useState(
+    verifiedDisplayName ?? (verifiedHandle ? `@${verifiedHandle}` : "Independent Creator"),
+  );
+
+  useEffect(() => {
+    if (verifiedDisplayName) {
+      setCreatorName(verifiedDisplayName);
+    } else if (verifiedHandle) {
+      setCreatorName(`@${verifiedHandle}`);
+    }
+  }, [verifiedDisplayName, verifiedHandle]);
   const [summary, setSummary] = useState("");
   const [kind, setKind] = useState<"photo" | "video" | "audio" | "recipe" | "essay" | "dataset">(
     "photo",
@@ -138,6 +154,9 @@ export function CreatorStudio({
     const form = new FormData();
     form.append("title", title);
     form.append("creatorName", creatorName);
+    if (activeAddress) {
+      form.append("creatorAddress", activeAddress);
+    }
     form.append("summary", summary);
     form.append("kind", kind);
     form.append("accessMode", accessMode);

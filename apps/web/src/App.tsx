@@ -11,6 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccountModal } from "./components/AccountModal.js";
 import { CatalogCard } from "./components/CatalogCard.js";
 import { CreatorStudio } from "./components/CreatorStudio.js";
 import { DevInspectorDrawer } from "./components/DevInspectorDrawer.js";
@@ -35,6 +36,7 @@ import {
   fetchDemoBalance,
   fetchEnglishAuction,
   fetchLedgerStatus,
+  fetchMyProfile,
   fetchSplitterStatus,
   type HttpTraceEntry,
   type LedgerAccountStatus,
@@ -74,6 +76,7 @@ export function App() {
   const [studioSection, setStudioSection] = useState<StudioSection>("manage");
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [showLedgerConsole, setShowLedgerConsole] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
   const [devMode, setDevMode] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -260,6 +263,12 @@ export function App() {
     queryKey: ["splitter-status"],
     queryFn: fetchSplitterStatus,
     staleTime: 30_000,
+  });
+
+  const profileQuery = useQuery({
+    queryKey: ["my-profile", activeAddress],
+    queryFn: () => fetchMyProfile(activeAddress ?? undefined),
+    staleTime: 15_000,
   });
 
   // Live 1-second ticker when any Dutch or English Auction item is on screen
@@ -754,6 +763,8 @@ export function App() {
           }
         }}
         onOpenHardwareVault={() => setShowLedgerConsole(true)}
+        verifiedHandle={profileQuery.data?.profile?.handle ?? null}
+        onOpenAccountModal={() => setShowAccountModal(true)}
       />
 
       <HardwareVaultDrawer
@@ -827,6 +838,9 @@ export function App() {
           <CreatorStudio
             section={studioSection}
             onSectionChange={setStudioSection}
+            activeAddress={activeAddress}
+            verifiedHandle={profileQuery.data?.profile?.handle ?? null}
+            verifiedDisplayName={profileQuery.data?.profile?.displayName ?? null}
             onPublished={(trace) => {
               setTraces((prev) => [trace, ...prev]);
               setActiveTab("discover");
@@ -892,6 +906,26 @@ export function App() {
             </section>
           ))}
       </main>
+
+      <AccountModal
+        open={showAccountModal}
+        onClose={() => setShowAccountModal(false)}
+        activeAddress={activeAddress}
+        signer={signer instanceof LedgerWebHidSigner ? null : signer}
+        profile={profileQuery.data?.profile ?? null}
+        onClaimed={(claimed) => {
+          setTraces((prev) => [
+            {
+              id: crypto.randomUUID(),
+              timestamp: new Date().toLocaleTimeString(),
+              step: "POST /api/accounts/claim-handle",
+              status: 201,
+              summary: `Cryptographically attested @${claimed.handle} → ${claimed.walletAddress.slice(0, 8)}… (anchoring on Stellar in background)`,
+            },
+            ...prev,
+          ]);
+        }}
+      />
 
       <DevInspectorDrawer
         open={devMode}

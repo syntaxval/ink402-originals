@@ -346,6 +346,140 @@ export interface SplitterStatus {
   };
 }
 
+export interface UserProfile {
+  walletAddress: string;
+  handle: string | null;
+  displayName: string | null;
+  bio: string | null;
+  email?: string | null;
+  attestationStatus: "unverified" | "attested" | "anchored";
+  anchorTxHash: string | null;
+  anchorExplorerUrl: string | null;
+  updatedAtIso: string;
+}
+
+export async function fetchMyProfile(walletAddress?: string): Promise<{
+  authenticated: boolean;
+  walletAddress: string | null;
+  profile: UserProfile | null;
+}> {
+  const qs = walletAddress ? `?wallet=${encodeURIComponent(walletAddress)}` : "";
+  const res = await fetch(`/api/accounts/me${qs}`, { credentials: "same-origin" });
+  if (!res.ok) return { authenticated: false, walletAddress: null, profile: null };
+  return (await res.json()) as {
+    authenticated: boolean;
+    walletAddress: string | null;
+    profile: UserProfile | null;
+  };
+}
+
+export async function resolveHandleOrWallet(
+  query: string,
+): Promise<{ found: boolean; profile?: UserProfile }> {
+  const trimmed = query.trim();
+  if (!trimmed) return { found: false };
+  const res = await fetch(`/api/accounts/resolve/${encodeURIComponent(trimmed)}`);
+  if (!res.ok) return { found: false };
+  return (await res.json()) as { found: boolean; profile?: UserProfile };
+}
+
+export async function claimVerifiedHandle(params: {
+  walletAddress: string;
+  signer: SessionKeySigner | PasskeySigner;
+  handle: string;
+  displayName?: string;
+  email?: string;
+  bio?: string;
+}): Promise<{ verified: boolean; anchoringInBackground: boolean; profile: UserProfile }> {
+  // 1. Request a one-time cryptographic challenge
+  const chalRes = await fetch("/api/accounts/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      walletAddress: params.walletAddress,
+      action: "claim_handle",
+      handle: params.handle,
+    }),
+  });
+  if (!chalRes.ok) {
+    const err = (await chalRes.json().catch(() => ({ error: "Challenge failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to create attestation challenge");
+  }
+  const { challengeHex, statement, rpId } = (await chalRes.json()) as {
+    challengeHex: string;
+    statement: string;
+    rpId: string;
+  };
+
+  // 2. Sign the 32-byte challenge with Touch ID Passkey or Ed25519 key
+  let webauthn:
+    | {
+        credentialId: string;
+        signatureBase64: string;
+        authenticatorDataBase64: string;
+        clientDataJsonBase64: string;
+      }
+    | undefined;
+  let ed25519SignatureBase64: string | undefined;
+
+  if (params.signer instanceof PasskeySigner) {
+    webauthn = await params.signer.signSorobanAuthHash(challengeHex, rpId);
+  } else {
+    const signed = await params.signer.signAuthEntryPayload(new TextEncoder().encode(statement));
+    ed25519SignatureBase64 = signed.signatureBase64;
+  }
+
+  // 3. Submit signed attestation → instant Postgres save + background Stellar anchor
+  const claimRes = await fetch("/api/accounts/claim-handle", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      walletAddress: params.walletAddress,
+      handle: params.handle,
+      displayName: params.displayName,
+      email: params.email,
+      bio: params.bio,
+      challengeHex,
+      webauthn,
+      ed25519SignatureBase64,
+    }),
+  });
+  if (!claimRes.ok) {
+    const err = (await claimRes.json().catch(() => ({ error: "Handle claim failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to claim handle");
+  }
+  return (await claimRes.json()) as {
+    verified: boolean;
+    anchoringInBackground: boolean;
+    profile: UserProfile;
+  };
+}
+
+export async function updateMyProfile(patch: {
+  displayName?: string;
+  email?: string;
+  bio?: string;
+}): Promise<{ profile: UserProfile }> {
+  const res = await fetch("/api/accounts/profile", {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Profile update failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to update profile");
+  }
+  return (await res.json()) as { profile: UserProfile };
+}
+
 export async function fetchSplitterStatus(): Promise<SplitterStatus> {
   const res = await fetch("/api/splitter");
   if (!res.ok) return { active: false, mode: "unknown" };

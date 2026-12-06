@@ -11,6 +11,7 @@ import {
   Loader2,
   PenTool,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Wallet,
@@ -55,6 +56,8 @@ export interface NavbarProps {
   agentPolicy: AgentBudgetPolicy | null;
   onSelectAgent: () => void;
   onOpenHardwareVault: () => void;
+  verifiedHandle?: string | null;
+  onOpenAccountModal: () => void;
 }
 
 export function Navbar({
@@ -87,6 +90,8 @@ export function Navbar({
   agentPolicy,
   onSelectAgent,
   onOpenHardwareVault,
+  verifiedHandle,
+  onOpenAccountModal,
 }: NavbarProps) {
   const walletMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -472,7 +477,23 @@ export function Navbar({
                   </div>
                 </div>
 
-                <div className="mt-2 border-t border-slate-800 pt-2">
+                <div className="mt-2 space-y-1 border-t border-slate-800 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenAccountModal();
+                      onWalletMenuOpenChange(false);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-emerald-200"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                      {verifiedHandle ? `@${verifiedHandle}` : "Claim Verified @handle"}
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      {verifiedHandle ? "Verified ✓" : "Attest →"}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

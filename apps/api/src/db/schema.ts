@@ -81,3 +81,35 @@ export const autographs = pgTable(
     index("autographs_tx_hash_idx").on(table.txHash),
   ],
 );
+
+export const userProfiles = pgTable(
+  "user_profiles",
+  {
+    walletAddress: text("wallet_address").primaryKey(),
+    handle: text("handle"),
+    displayName: text("display_name"),
+    email: text("email"),
+    bio: text("bio"),
+    credentialId: text("credential_id"),
+    publicKeyHex: text("public_key_hex"),
+    attestationMessage: text("attestation_message"),
+    attestationSignature: text("attestation_signature"),
+    attestationStatus: text("attestation_status").default("unverified").notNull(),
+    anchorTxHash: text("anchor_tx_hash"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("user_profiles_handle_uidx").on(table.handle)],
+);
+
+export const userSessions = pgTable(
+  "user_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    walletAddress: text("wallet_address").notNull(),
+    credentialId: text("credential_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("user_sessions_wallet_idx").on(table.walletAddress)],
+);

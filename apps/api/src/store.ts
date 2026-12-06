@@ -5,7 +5,14 @@ import type { AccessMode, MediaKind, PricingRule } from "@ink402/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { DEMO_CATALOG, type SeededCatalogItem } from "./catalog.js";
 import { createDbClient, type Ink402Db } from "./db/client.js";
-import { autographs, entitlements, items, systemAccounts } from "./db/schema.js";
+import {
+  autographs,
+  entitlements,
+  items,
+  systemAccounts,
+  userProfiles,
+  userSessions,
+} from "./db/schema.js";
 import type { AutographRecord, EntitlementRecord } from "./x402.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +38,45 @@ export interface ItemUpdatePatch {
   archived?: boolean;
 }
 
+export type AttestationStatus = "unverified" | "attested" | "anchored";
+
+export interface UserProfileRecord {
+  walletAddress: string;
+  handle: string | null;
+  displayName: string | null;
+  email: string | null;
+  bio: string | null;
+  credentialId: string | null;
+  publicKeyHex: string | null;
+  attestationMessage: string | null;
+  attestationSignature: string | null;
+  attestationStatus: AttestationStatus;
+  anchorTxHash: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface UpsertUserProfileInput {
+  walletAddress: string;
+  handle?: string | null;
+  displayName?: string | null;
+  email?: string | null;
+  bio?: string | null;
+  credentialId?: string | null;
+  publicKeyHex?: string | null;
+  attestationMessage?: string | null;
+  attestationSignature?: string | null;
+  attestationStatus?: AttestationStatus;
+  anchorTxHash?: string | null;
+}
+
+export interface UserSessionRecord {
+  tokenHash: string;
+  walletAddress: string;
+  credentialId: string | null;
+  expiresAtIso: string;
+}
+
 export interface Ink402Store {
   seedDefaultsIfEmpty(): Promise<void>;
   getSystemAccount(role: string): Promise<SystemAccountRecord | null>;
@@ -46,6 +92,14 @@ export interface Ink402Store {
   saveEntitlement(record: EntitlementRecord): Promise<void>;
   saveAutograph(record: AutographRecord): Promise<void>;
   getAutograph(autographId: string): Promise<AutographRecord | null>;
+  getUserProfileByWallet(walletAddress: string): Promise<UserProfileRecord | null>;
+  getUserProfileByHandle(handle: string): Promise<UserProfileRecord | null>;
+  listAttestedProfiles(): Promise<Record<string, UserProfileRecord>>;
+  upsertUserProfile(input: UpsertUserProfileInput): Promise<UserProfileRecord>;
+  markProfileAnchored(walletAddress: string, anchorTxHash: string): Promise<void>;
+  createSession(record: UserSessionRecord): Promise<void>;
+  getSession(tokenHash: string): Promise<UserSessionRecord | null>;
+  deleteSession(tokenHash: string): Promise<void>;
 }
 
 /** Fast in-memory store used for offline Vitest unit tests. */
@@ -54,6 +108,8 @@ export class MemoryStore implements Ink402Store {
   private readonly itemMap = new Map<string, SeededCatalogItem>();
   private readonly entitlementMap = new Map<string, EntitlementRecord>();
   private readonly autographMap = new Map<string, AutographRecord>();
+  private readonly profileMap = new Map<string, UserProfileRecord>();
+  private readonly sessionMap = new Map<string, UserSessionRecord>();
   private readonly nonces = new Set<string>();
 
   constructor() {
@@ -148,6 +204,89 @@ export class MemoryStore implements Ink402Store {
 
   async getAutograph(autographId: string) {
     return this.autographMap.get(autographId) ?? null;
+  }
+
+  async getUserProfileByWallet(walletAddress: string) {
+    return this.profileMap.get(walletAddress) ?? null;
+  }
+
+  async getUserProfileByHandle(handle: string) {
+    const normalized = handle.toLowerCase();
+    for (const profile of this.profileMap.values()) {
+      if (profile.handle?.toLowerCase() === normalized) return profile;
+    }
+    return null;
+  }
+
+  async listAttestedProfiles() {
+    const out: Record<string, UserProfileRecord> = {};
+    for (const profile of this.profileMap.values()) {
+      if (profile.handle && profile.attestationStatus !== "unverified") {
+        out[profile.walletAddress] = profile;
+      }
+    }
+    return out;
+  }
+
+  async upsertUserProfile(input: UpsertUserProfileInput) {
+    const now = new Date().toISOString();
+    const existing = this.profileMap.get(input.walletAddress);
+    const next: UserProfileRecord = {
+      walletAddress: input.walletAddress,
+      handle: input.handle !== undefined ? input.handle : (existing?.handle ?? null),
+      displayName:
+        input.displayName !== undefined ? input.displayName : (existing?.displayName ?? null),
+      email: input.email !== undefined ? input.email : (existing?.email ?? null),
+      bio: input.bio !== undefined ? input.bio : (existing?.bio ?? null),
+      credentialId:
+        input.credentialId !== undefined ? input.credentialId : (existing?.credentialId ?? null),
+      publicKeyHex:
+        input.publicKeyHex !== undefined ? input.publicKeyHex : (existing?.publicKeyHex ?? null),
+      attestationMessage:
+        input.attestationMessage !== undefined
+          ? input.attestationMessage
+          : (existing?.attestationMessage ?? null),
+      attestationSignature:
+        input.attestationSignature !== undefined
+          ? input.attestationSignature
+          : (existing?.attestationSignature ?? null),
+      attestationStatus: input.attestationStatus ?? existing?.attestationStatus ?? "unverified",
+      anchorTxHash:
+        input.anchorTxHash !== undefined ? input.anchorTxHash : (existing?.anchorTxHash ?? null),
+      createdAtIso: existing?.createdAtIso ?? now,
+      updatedAtIso: now,
+    };
+    this.profileMap.set(input.walletAddress, next);
+    return next;
+  }
+
+  async markProfileAnchored(walletAddress: string, anchorTxHash: string) {
+    const existing = this.profileMap.get(walletAddress);
+    if (!existing) return;
+    this.profileMap.set(walletAddress, {
+      ...existing,
+      attestationStatus: "anchored",
+      anchorTxHash,
+      updatedAtIso: new Date().toISOString(),
+    });
+  }
+
+  async createSession(record: UserSessionRecord) {
+    this.sessionMap.set(record.tokenHash, record);
+  }
+
+  async getSession(tokenHash: string) {
+    const found = this.sessionMap.get(tokenHash);
+    if (!found) return null;
+    if (new Date(found.expiresAtIso).getTime() <= Date.now()) {
+      this.sessionMap.delete(tokenHash);
+      return null;
+    }
+    return found;
+  }
+
+  async deleteSession(tokenHash: string) {
+    this.sessionMap.delete(tokenHash);
   }
 }
 
@@ -451,5 +590,154 @@ export class PostgresStore implements Ink402Store {
       tier: row.tier as "metadata" | "perceptual",
       settledAtIso: row.settledAt.toISOString(),
     };
+  }
+
+  private mapProfileRow(row: typeof userProfiles.$inferSelect): UserProfileRecord {
+    return {
+      walletAddress: row.walletAddress,
+      handle: row.handle,
+      displayName: row.displayName,
+      email: row.email,
+      bio: row.bio,
+      credentialId: row.credentialId,
+      publicKeyHex: row.publicKeyHex,
+      attestationMessage: row.attestationMessage,
+      attestationSignature: row.attestationSignature,
+      attestationStatus: (row.attestationStatus as AttestationStatus) ?? "unverified",
+      anchorTxHash: row.anchorTxHash,
+      createdAtIso: row.createdAt.toISOString(),
+      updatedAtIso: row.updatedAt.toISOString(),
+    };
+  }
+
+  async getUserProfileByWallet(walletAddress: string) {
+    const rows = await this.db
+      .select()
+      .from(userProfiles)
+      .where(eq(userProfiles.walletAddress, walletAddress))
+      .limit(1);
+    return rows[0] ? this.mapProfileRow(rows[0]) : null;
+  }
+
+  async getUserProfileByHandle(handle: string) {
+    const rows = await this.db
+      .select()
+      .from(userProfiles)
+      .where(eq(userProfiles.handle, handle.toLowerCase()))
+      .limit(1);
+    return rows[0] ? this.mapProfileRow(rows[0]) : null;
+  }
+
+  async listAttestedProfiles() {
+    const rows = await this.db.select().from(userProfiles);
+    const out: Record<string, UserProfileRecord> = {};
+    for (const row of rows) {
+      if (row.handle && row.attestationStatus !== "unverified") {
+        out[row.walletAddress] = this.mapProfileRow(row);
+      }
+    }
+    return out;
+  }
+
+  async upsertUserProfile(input: UpsertUserProfileInput) {
+    const existing = await this.getUserProfileByWallet(input.walletAddress);
+    const now = new Date();
+    const nextValues = {
+      walletAddress: input.walletAddress,
+      handle: input.handle !== undefined ? input.handle : (existing?.handle ?? null),
+      displayName:
+        input.displayName !== undefined ? input.displayName : (existing?.displayName ?? null),
+      email: input.email !== undefined ? input.email : (existing?.email ?? null),
+      bio: input.bio !== undefined ? input.bio : (existing?.bio ?? null),
+      credentialId:
+        input.credentialId !== undefined ? input.credentialId : (existing?.credentialId ?? null),
+      publicKeyHex:
+        input.publicKeyHex !== undefined ? input.publicKeyHex : (existing?.publicKeyHex ?? null),
+      attestationMessage:
+        input.attestationMessage !== undefined
+          ? input.attestationMessage
+          : (existing?.attestationMessage ?? null),
+      attestationSignature:
+        input.attestationSignature !== undefined
+          ? input.attestationSignature
+          : (existing?.attestationSignature ?? null),
+      attestationStatus: input.attestationStatus ?? existing?.attestationStatus ?? "unverified",
+      anchorTxHash:
+        input.anchorTxHash !== undefined ? input.anchorTxHash : (existing?.anchorTxHash ?? null),
+      updatedAt: now,
+    };
+
+    const [saved] = await this.db
+      .insert(userProfiles)
+      .values(nextValues)
+      .onConflictDoUpdate({
+        target: userProfiles.walletAddress,
+        set: {
+          handle: nextValues.handle,
+          displayName: nextValues.displayName,
+          email: nextValues.email,
+          bio: nextValues.bio,
+          credentialId: nextValues.credentialId,
+          publicKeyHex: nextValues.publicKeyHex,
+          attestationMessage: nextValues.attestationMessage,
+          attestationSignature: nextValues.attestationSignature,
+          attestationStatus: nextValues.attestationStatus,
+          anchorTxHash: nextValues.anchorTxHash,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    if (!saved) {
+      throw new Error("Failed to persist user profile");
+    }
+    return this.mapProfileRow(saved);
+  }
+
+  async markProfileAnchored(walletAddress: string, anchorTxHash: string) {
+    await this.db
+      .update(userProfiles)
+      .set({
+        attestationStatus: "anchored",
+        anchorTxHash,
+        updatedAt: new Date(),
+      })
+      .where(eq(userProfiles.walletAddress, walletAddress));
+  }
+
+  async createSession(record: UserSessionRecord) {
+    await this.db
+      .insert(userSessions)
+      .values({
+        tokenHash: record.tokenHash,
+        walletAddress: record.walletAddress,
+        credentialId: record.credentialId,
+        expiresAt: new Date(record.expiresAtIso),
+      })
+      .onConflictDoNothing();
+  }
+
+  async getSession(tokenHash: string) {
+    const rows = await this.db
+      .select()
+      .from(userSessions)
+      .where(eq(userSessions.tokenHash, tokenHash))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    if (row.expiresAt.getTime() <= Date.now()) {
+      await this.deleteSession(tokenHash);
+      return null;
+    }
+    return {
+      tokenHash: row.tokenHash,
+      walletAddress: row.walletAddress,
+      credentialId: row.credentialId,
+      expiresAtIso: row.expiresAt.toISOString(),
+    };
+  }
+
+  async deleteSession(tokenHash: string) {
+    await this.db.delete(userSessions).where(eq(userSessions.tokenHash, tokenHash));
   }
 }
