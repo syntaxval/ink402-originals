@@ -80,6 +80,11 @@ export interface SplitterStatusInfo {
   maxFeeBps: number;
   totalVolumeUsdc: string;
   totalPayments: number;
+  budgetVaultContractId?: string | null;
+  budgetVaultExplorerUrl?: string | null;
+  auctionContractId?: string | null;
+  auctionExplorerUrl?: string | null;
+  passkeyWasmHash?: string | null;
 }
 
 export interface PasskeyAccountResult {
@@ -393,6 +398,15 @@ export class StellarTestnetRelayer {
       maxFeeBps: Number(cfg.max_fee_bps),
       totalVolumeUsdc: atomicUnitsToUsdc(BigInt(cfg.total_volume)),
       totalPayments: Number(cfg.total_payments),
+      budgetVaultContractId: init.budgetVaultContractId,
+      budgetVaultExplorerUrl: init.budgetVaultContractId
+        ? getStellarExplorerContractUrl(STELLAR_NETWORKS.testnet, init.budgetVaultContractId)
+        : null,
+      auctionContractId: init.auctionContractId,
+      auctionExplorerUrl: init.auctionContractId
+        ? getStellarExplorerContractUrl(STELLAR_NETWORKS.testnet, init.auctionContractId)
+        : null,
+      passkeyWasmHash: init.passkeyWasmHash,
     };
   }
 

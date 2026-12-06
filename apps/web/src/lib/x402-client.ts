@@ -338,6 +338,11 @@ export interface SplitterStatus {
     maxFeeBps: number;
     totalVolumeUsdc: string;
     totalPayments: number;
+    budgetVaultContractId?: string | null;
+    budgetVaultExplorerUrl?: string | null;
+    auctionContractId?: string | null;
+    auctionExplorerUrl?: string | null;
+    passkeyWasmHash?: string | null;
   };
 }
 
