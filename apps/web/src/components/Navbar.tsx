@@ -12,6 +12,7 @@ import {
   PenTool,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Terminal,
   Wallet,
@@ -58,6 +59,7 @@ export interface NavbarProps {
   onOpenHardwareVault: () => void;
   verifiedHandle?: string | null;
   onOpenAccountModal: () => void;
+  onOpenDevicesModal: () => void;
 }
 
 export function Navbar({
@@ -92,6 +94,7 @@ export function Navbar({
   onOpenHardwareVault,
   verifiedHandle,
   onOpenAccountModal,
+  onOpenDevicesModal,
 }: NavbarProps) {
   const walletMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -493,6 +496,20 @@ export function Navbar({
                     <span className="text-[10px] text-slate-500">
                       {verifiedHandle ? "Verified ✓" : "Attest →"}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenDevicesModal();
+                      onWalletMenuOpenChange(false);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-amber-200"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Smartphone className="h-3.5 w-3.5 text-amber-400" />
+                      Devices &amp; Recovery
+                    </span>
+                    <span className="text-[10px] text-slate-500">QR / Backup →</span>
                   </button>
                   <button
                     type="button"

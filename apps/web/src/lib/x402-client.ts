@@ -346,6 +346,238 @@ export interface SplitterStatus {
   };
 }
 
+export interface PasskeySignerRecord {
+  signerId: string;
+  kind: "webauthn" | "ed25519";
+  publicKeyHex: string;
+  label: string;
+}
+
+export interface PairingTicketState {
+  code: string;
+  contractId: string;
+  deviceLabel: string;
+  status: "pending" | "device_ready" | "completed" | "expired";
+  credentialId: string | null;
+  publicKeyHex: string | null;
+  txHash: string | null;
+  explorerUrl: string | null;
+  expiresAtIso: string;
+  rpId: string;
+}
+
+export async function fetchPasskeySigners(contractId: string): Promise<PasskeySignerRecord[]> {
+  const res = await fetch(`/api/passkey/account/${encodeURIComponent(contractId)}/signers`);
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Failed to load signers" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to load registered signers");
+  }
+  const json = (await res.json()) as { signers: PasskeySignerRecord[] };
+  return json.signers;
+}
+
+export async function addPasskeySignerOnChain(params: {
+  contractId: string;
+  existingSigner: PasskeySigner;
+  signerId: string;
+  signerKind: "webauthn" | "ed25519";
+  publicKeyHex: string;
+}): Promise<{ txHash: string; explorerUrl: string; signers: PasskeySignerRecord[] }> {
+  const prepRes = await fetch(
+    `/api/passkey/account/${encodeURIComponent(params.contractId)}/signers/prepare-add`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        signerId: params.signerId,
+        signerKind: params.signerKind,
+        publicKeyHex: params.publicKeyHex,
+      }),
+    },
+  );
+  if (!prepRes.ok) {
+    const err = (await prepRes.json().catch(() => ({ error: "Prepare add_signer failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to prepare add_signer");
+  }
+  const prepared = (await prepRes.json()) as {
+    authEntryXdr: string;
+    authEntryHashHex: string;
+    signatureExpirationLedger: number;
+    rpId: string;
+  };
+
+  const webauthn = await params.existingSigner.signSorobanAuthHash(
+    prepared.authEntryHashHex,
+    prepared.rpId,
+  );
+
+  const subRes = await fetch(
+    `/api/passkey/account/${encodeURIComponent(params.contractId)}/signers/submit`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        authEntryXdr: prepared.authEntryXdr,
+        signatureExpirationLedger: prepared.signatureExpirationLedger,
+        webauthn,
+      }),
+    },
+  );
+  if (!subRes.ok) {
+    const err = (await subRes.json().catch(() => ({ error: "Submit add_signer failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to submit add_signer");
+  }
+  return (await subRes.json()) as {
+    txHash: string;
+    explorerUrl: string;
+    signers: PasskeySignerRecord[];
+  };
+}
+
+export async function removePasskeySignerOnChain(params: {
+  contractId: string;
+  existingSigner: PasskeySigner;
+  signerId: string;
+}): Promise<{ txHash: string; explorerUrl: string; signers: PasskeySignerRecord[] }> {
+  const prepRes = await fetch(
+    `/api/passkey/account/${encodeURIComponent(params.contractId)}/signers/prepare-remove`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ signerId: params.signerId }),
+    },
+  );
+  if (!prepRes.ok) {
+    const err = (await prepRes.json().catch(() => ({ error: "Prepare remove_signer failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to prepare remove_signer");
+  }
+  const prepared = (await prepRes.json()) as {
+    authEntryXdr: string;
+    authEntryHashHex: string;
+    signatureExpirationLedger: number;
+    rpId: string;
+  };
+
+  const webauthn = await params.existingSigner.signSorobanAuthHash(
+    prepared.authEntryHashHex,
+    prepared.rpId,
+  );
+
+  const subRes = await fetch(
+    `/api/passkey/account/${encodeURIComponent(params.contractId)}/signers/submit`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        authEntryXdr: prepared.authEntryXdr,
+        signatureExpirationLedger: prepared.signatureExpirationLedger,
+        webauthn,
+      }),
+    },
+  );
+  if (!subRes.ok) {
+    const err = (await subRes.json().catch(() => ({ error: "Submit remove_signer failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to revoke signer");
+  }
+  return (await subRes.json()) as {
+    txHash: string;
+    explorerUrl: string;
+    signers: PasskeySignerRecord[];
+  };
+}
+
+export async function startDevicePairing(params: {
+  contractId: string;
+  deviceLabel: string;
+}): Promise<{
+  code: string;
+  contractId: string;
+  deviceLabel: string;
+  expiresAtIso: string;
+  rpId: string;
+}> {
+  const res = await fetch("/api/passkey/pairing/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Failed to start pairing" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to start device pairing");
+  }
+  return (await res.json()) as {
+    code: string;
+    contractId: string;
+    deviceLabel: string;
+    expiresAtIso: string;
+    rpId: string;
+  };
+}
+
+export async function fetchPairingTicket(code: string): Promise<PairingTicketState> {
+  const res = await fetch(`/api/passkey/pairing/${encodeURIComponent(code)}`);
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Pairing link expired" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Pairing link expired or not found");
+  }
+  return (await res.json()) as PairingTicketState;
+}
+
+export async function registerDeviceOnPairingTicket(params: {
+  code: string;
+  credentialId: string;
+  publicKeyHex: string;
+  deviceLabel?: string;
+}): Promise<{ ok: boolean; status: string; contractId: string; deviceLabel: string }> {
+  const res = await fetch(`/api/passkey/pairing/${encodeURIComponent(params.code)}/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      credentialId: params.credentialId,
+      publicKeyHex: params.publicKeyHex,
+      deviceLabel: params.deviceLabel,
+    }),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Registration failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to register device on pairing ticket");
+  }
+  return (await res.json()) as {
+    ok: boolean;
+    status: string;
+    contractId: string;
+    deviceLabel: string;
+  };
+}
+
+export async function completePairingTicket(params: {
+  code: string;
+  txHash: string;
+  explorerUrl: string;
+}): Promise<void> {
+  await fetch(`/api/passkey/pairing/${encodeURIComponent(params.code)}/complete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ txHash: params.txHash, explorerUrl: params.explorerUrl }),
+  });
+}
+
 export interface UserProfile {
   walletAddress: string;
   handle: string | null;

@@ -15,9 +15,11 @@ import { AccountModal } from "./components/AccountModal.js";
 import { CatalogCard } from "./components/CatalogCard.js";
 import { CreatorStudio } from "./components/CreatorStudio.js";
 import { DevInspectorDrawer } from "./components/DevInspectorDrawer.js";
+import { DevicesModal } from "./components/DevicesModal.js";
 import { DiscoverHero } from "./components/DiscoverHero.js";
 import { HardwareVaultDrawer } from "./components/HardwareVaultDrawer.js";
 import { Navbar } from "./components/Navbar.js";
+import { PairDevicePage } from "./components/PairDevicePage.js";
 import {
   type ActiveWalletSummary,
   type CategoryFilter,
@@ -77,6 +79,11 @@ export function App() {
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [showLedgerConsole, setShowLedgerConsole] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showDevicesModal, setShowDevicesModal] = useState(false);
+  const [pairCode, setPairCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("pair");
+  });
   const [devMode, setDevMode] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -701,6 +708,21 @@ export function App() {
     balanceUsdc,
   ]);
 
+  if (pairCode) {
+    return (
+      <PairDevicePage
+        code={pairCode}
+        onPairedComplete={(wallet) => {
+          setPasskeyWallet(wallet);
+          setActiveWalletMode("passkey");
+          setBalanceUsdc(wallet.balanceUsdc);
+          setPairCode(null);
+          window.history.replaceState({}, "", "/");
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Navbar
@@ -765,6 +787,7 @@ export function App() {
         onOpenHardwareVault={() => setShowLedgerConsole(true)}
         verifiedHandle={profileQuery.data?.profile?.handle ?? null}
         onOpenAccountModal={() => setShowAccountModal(true)}
+        onOpenDevicesModal={() => setShowDevicesModal(true)}
       />
 
       <HardwareVaultDrawer
@@ -925,6 +948,15 @@ export function App() {
             ...prev,
           ]);
         }}
+      />
+
+      <DevicesModal
+        open={showDevicesModal}
+        onClose={() => setShowDevicesModal(false)}
+        passkeyWallet={passkeyWallet}
+        onTrace={(entry) => setTraces((prev) => [entry, ...prev])}
+        onUpgradePasskey={() => startPasskeyMutation.mutate()}
+        isUpgradingPasskey={startPasskeyMutation.isPending}
       />
 
       <DevInspectorDrawer

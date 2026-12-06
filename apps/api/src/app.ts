@@ -25,6 +25,7 @@ import {
 } from "./autograph-client.js";
 import { DEMO_CATALOG, type SeededCatalogItem } from "./catalog.js";
 import { createAccountsRouter } from "./routes/accounts.js";
+import { createPairingRouter } from "./routes/pairing.js";
 import { StellarTestnetRelayer } from "./stellar-testnet.js";
 import { type Ink402Store, MemoryStore, PostgresStore } from "./store.js";
 import {
@@ -120,6 +121,8 @@ export function createApp(options: CreateAppOptions = {}) {
       ensureSeeded,
     }),
   );
+
+  app.route("/api/passkey/pairing", createPairingRouter({ relayer }));
 
   app.get("/api/splitter", async (c) => {
     await ensureSeeded();
@@ -223,13 +226,6 @@ export function createApp(options: CreateAppOptions = {}) {
     const signerId = typeof body?.signerId === "string" ? body.signerId.trim() : "";
     const signerKind = body?.signerKind === "ed25519" ? "ed25519" : "webauthn";
     const publicKeyHex = typeof body?.publicKeyHex === "string" ? body.publicKeyHex.trim() : "";
-    const label =
-      typeof body?.label === "string" && body.label.trim().length > 0
-        ? body.label.trim().slice(0, 64)
-        : signerKind === "ed25519"
-          ? "Emergency Recovery Card"
-          : "Secondary Device";
-
     const validKey =
       signerKind === "ed25519"
         ? /^[0-9a-f]{64}$/i.test(publicKeyHex)
@@ -246,13 +242,15 @@ export function createApp(options: CreateAppOptions = {}) {
       );
     }
 
+    // Privacy-first: keep custom device names off-chain; store only generic opaque tag on-chain
+    const onChainTag = signerKind === "ed25519" ? "recovery" : "passkey";
     try {
       const challenge = await relayer.preparePasskeyAddSigner({
         contractId: c.req.param("contractId"),
         signerId,
         signerKind,
         publicKeyHex,
-        label,
+        label: onChainTag,
         creatorSlugs: seededSlugs,
       });
       return c.json(challenge);
