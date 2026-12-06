@@ -25,7 +25,10 @@ export function createPairingRouter() {
   function pruneExpired() {
     const now = Date.now();
     for (const [code, ticket] of tickets.entries()) {
-      if (ticket.expiresAtMs <= now && ticket.status !== "completed") {
+      // Keep completed tickets alive for 5 minutes so the mobile poll is guaranteed to get the ACK
+      const cutoff =
+        ticket.status === "completed" ? ticket.expiresAtMs + 5 * 60_000 : ticket.expiresAtMs;
+      if (cutoff <= now) {
         tickets.delete(code);
       }
     }
@@ -137,6 +140,8 @@ export function createPairingRouter() {
       ticket.deviceLabel = body.deviceLabel.trim().slice(0, 48);
     }
     ticket.status = "device_ready";
+    // Grant a fresh 2-minute window for the laptop to tap Touch ID & Stellar ledger to close
+    ticket.expiresAtMs = Date.now() + PAIRING_TTL_MS;
 
     return c.json({
       ok: true,

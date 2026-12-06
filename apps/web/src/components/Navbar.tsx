@@ -208,7 +208,9 @@ export function Navbar({
                         : "border-amber-400/50 bg-amber-400 text-slate-950 hover:bg-amber-300"
               }`}
             >
-              {activeWalletSummary?.accent === "amber" ? (
+              {isProvisioningPasskey || isProvisioningDemo ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : activeWalletSummary?.accent === "amber" ? (
                 <Fingerprint className="h-4 w-4 text-amber-300" />
               ) : activeWalletSummary?.accent === "sky" ? (
                 <Cpu className="h-4 w-4 text-sky-400" />
@@ -220,9 +222,17 @@ export function Navbar({
                 <Wallet className="h-4 w-4" />
               )}
 
-              <span>{activeWalletSummary ? activeWalletSummary.label : "Connect Wallet"}</span>
+              <span>
+                {isProvisioningPasskey
+                  ? "Creating Safe…"
+                  : isProvisioningDemo
+                    ? "Connecting…"
+                    : activeWalletSummary
+                      ? activeWalletSummary.label
+                      : "Connect Wallet"}
+              </span>
 
-              {activeWalletSummary && (
+              {activeWalletSummary && !isProvisioningPasskey && !isProvisioningDemo && (
                 <span className="rounded-md bg-slate-950/60 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-slate-100">
                   ${Number(activeWalletSummary.balance).toFixed(2)}
                 </span>

@@ -9,7 +9,7 @@ import {
   subscribeLedgerHidEvents,
 } from "@ink402/signers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountModal } from "./components/AccountModal.js";
 import { CatalogCard } from "./components/CatalogCard.js";
@@ -827,6 +827,26 @@ export function App() {
       />
 
       <main className={`mx-auto max-w-6xl space-y-8 px-6 pt-8 ${devMode ? "pb-80" : "pb-12"}`}>
+        {startPasskeyMutation.isPending && (
+          <output
+            aria-live="polite"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-3 text-xs text-amber-100"
+          >
+            <div className="flex items-center gap-2.5">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-300" />
+              <span>
+                <strong className="font-semibold text-amber-200">
+                  Deploying your Touch ID Smart Safe on Stellar…
+                </strong>{" "}
+                Funding $500 Testnet USDC ($0 gas, ~5s ledger close).
+              </span>
+            </div>
+            <span className="hidden shrink-0 rounded-full bg-amber-400/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200 sm:inline">
+              secp256r1
+            </span>
+          </output>
+        )}
+
         {errorBanner && (
           <div
             role="alert"

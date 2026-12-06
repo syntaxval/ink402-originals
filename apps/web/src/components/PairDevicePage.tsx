@@ -40,40 +40,48 @@ export function PairDevicePage({ code, onPairedComplete }: PairDevicePageProps) 
     };
   }, [code]);
 
-  // Poll until laptop approves add_signer on Soroban
+  // Poll until laptop approves add_signer on Soroban (do NOT put `ticket` in deps!)
   useEffect(() => {
-    if (phase !== "waiting" || !ticket || !localCredId) return;
-    let active = true;
-    const id = setInterval(() => {
-      void fetchPairingTicket(code)
-        .then(async (t) => {
-          if (!active) return;
-          setTicket(t);
-          if (t.status === "completed") {
-            clearInterval(id);
-            const balanceUsdc = await fetchDemoBalance(t.contractId).catch(() => "0.00");
-            const wallet: PasskeyWalletState = {
-              kind: "passkey",
-              contractId: t.contractId,
-              explorerUrl: `https://stellar.expert/explorer/testnet/contract/${t.contractId}`,
-              credentialId: localCredId,
-              balanceUsdc,
-              deployTxHash: t.txHash ?? undefined,
-              deployExplorerUrl: t.explorerUrl ?? undefined,
-              rpId: t.rpId,
-            };
-            localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
-            setPhase("done");
-            setTimeout(() => onPairedComplete(wallet), 1200);
-          }
-        })
-        .catch(() => {});
-    }, 2000);
+    if (phase !== "waiting" || !localCredId) return;
+    let cancelled = false;
+    let completed = false;
+
+    const pollOnce = async () => {
+      if (cancelled || completed) return;
+      try {
+        const t = await fetchPairingTicket(code);
+        if (cancelled || completed) return;
+        setTicket(t);
+        if (t.status === "completed") {
+          completed = true;
+          clearInterval(id);
+          const balanceUsdc = await fetchDemoBalance(t.contractId).catch(() => "0.00");
+          const wallet: PasskeyWalletState = {
+            kind: "passkey",
+            contractId: t.contractId,
+            explorerUrl: `https://stellar.expert/explorer/testnet/contract/${t.contractId}`,
+            credentialId: localCredId,
+            balanceUsdc,
+            deployTxHash: t.txHash ?? undefined,
+            deployExplorerUrl: t.explorerUrl ?? undefined,
+            rpId: t.rpId,
+          };
+          localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
+          setPhase("done");
+          setTimeout(() => onPairedComplete(wallet), 1000);
+        }
+      } catch {
+        // Ignore transient network blips while polling over mobile
+      }
+    };
+
+    const id = setInterval(() => void pollOnce(), 1500);
+    void pollOnce();
     return () => {
-      active = false;
+      cancelled = true;
       clearInterval(id);
     };
-  }, [phase, ticket, localCredId, code, onPairedComplete]);
+  }, [phase, localCredId, code, onPairedComplete]);
 
   async function handleRegisterDevice() {
     if (!ticket) return;
