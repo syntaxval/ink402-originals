@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { resolveRequestRpId } from "../lib/rp-id.js";
 import type { StellarTestnetRelayer } from "../stellar-testnet.js";
 import type { Ink402Store } from "../store.js";
 
@@ -13,7 +14,7 @@ export function createPasskeyRouter(deps: {
   const router = new Hono();
 
   router.get("/config", (c) => {
-    const rpId = relayer ? relayer.getPasskeyConfig().rpId : "localhost";
+    const rpId = resolveRequestRpId(c);
     return c.json({ rpId, rpName: "ink402", mode });
   });
 
@@ -51,7 +52,7 @@ export function createPasskeyRouter(deps: {
         credentialId,
         publicKeyHex,
       });
-      return c.json(account, 201);
+      return c.json({ ...account, rpId: resolveRequestRpId(c) }, 201);
     } catch (err) {
       return c.json(
         { error: err instanceof Error ? err.message : "Failed to deploy Passkey Smart Account" },
@@ -118,7 +119,7 @@ export function createPasskeyRouter(deps: {
         label: onChainTag,
         creatorSlugs: seededSlugs,
       });
-      return c.json(challenge);
+      return c.json({ ...challenge, rpId: resolveRequestRpId(c) });
     } catch (err) {
       return c.json(
         { error: err instanceof Error ? err.message : "Failed to prepare add_signer" },
@@ -143,7 +144,7 @@ export function createPasskeyRouter(deps: {
         signerId,
         creatorSlugs: seededSlugs,
       });
-      return c.json(challenge);
+      return c.json({ ...challenge, rpId: resolveRequestRpId(c) });
     } catch (err) {
       return c.json(
         { error: err instanceof Error ? err.message : "Failed to prepare remove_signer" },

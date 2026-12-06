@@ -3,6 +3,7 @@ import { getStellarExplorerTxUrl, STELLAR_NETWORKS } from "@ink402/shared";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { resolveRequestRpId } from "../lib/rp-id.js";
 import type { StellarTestnetRelayer } from "../stellar-testnet.js";
 import type { Ink402Store, UserProfileRecord } from "../store.js";
 
@@ -187,7 +188,7 @@ export function createAccountsRouter(deps: {
       expiresAtMs: Date.now() + CHALLENGE_TTL_MS,
     });
 
-    const rpId = relayer ? relayer.getPasskeyConfig().rpId : "localhost";
+    const rpId = resolveRequestRpId(c);
     return c.json({ challengeHex, statement, rpId });
   });
 

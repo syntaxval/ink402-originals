@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { resolveRequestRpId } from "../lib/rp-id.js";
 import type { StellarTestnetRelayer } from "../stellar-testnet.js";
 import type { Ink402Store } from "../store.js";
 import {
@@ -48,7 +49,11 @@ export function createAuctionsRouter(deps: {
         amountUsdc,
         creatorSlugs: seededSlugs,
       });
-      return c.json(prepared);
+      return c.json(
+        prepared.authScheme === "soroban_passkey_auth"
+          ? { ...prepared, rpId: resolveRequestRpId(c) }
+          : prepared,
+      );
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : "Failed to prepare bid" }, 400);
     }

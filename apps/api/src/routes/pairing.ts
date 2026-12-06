@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Hono } from "hono";
-import type { StellarTestnetRelayer } from "../stellar-testnet.js";
+import { resolveRequestRpId } from "../lib/rp-id.js";
 
 const PAIRING_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
@@ -18,8 +18,7 @@ export interface PairingTicket {
   expiresAtMs: number;
 }
 
-export function createPairingRouter(deps: { relayer: StellarTestnetRelayer | null }) {
-  const { relayer } = deps;
+export function createPairingRouter() {
   const router = new Hono();
   const tickets = new Map<string, PairingTicket>();
 
@@ -66,7 +65,7 @@ export function createPairingRouter(deps: { relayer: StellarTestnetRelayer | nul
     };
     tickets.set(code, ticket);
 
-    const rpId = relayer ? relayer.getPasskeyConfig().rpId : "localhost";
+    const rpId = resolveRequestRpId(c);
     return c.json(
       {
         code,
@@ -87,7 +86,7 @@ export function createPairingRouter(deps: { relayer: StellarTestnetRelayer | nul
     if (!ticket) {
       return c.json({ error: "Pairing link expired or not found" }, 404);
     }
-    const rpId = relayer ? relayer.getPasskeyConfig().rpId : "localhost";
+    const rpId = resolveRequestRpId(c);
     return c.json({
       code: ticket.code,
       contractId: ticket.contractId,

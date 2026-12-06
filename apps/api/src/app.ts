@@ -18,6 +18,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { generateImagePreviewWithSidecar, ingestVideoAbWithSidecar } from "./autograph-client.js";
 import { DEMO_CATALOG, type SeededCatalogItem } from "./catalog.js";
+import { resolveRequestRpId } from "./lib/rp-id.js";
 import { createAccountsRouter } from "./routes/accounts.js";
 import { createAuctionsRouter } from "./routes/auctions.js";
 import { createForensicsRouter } from "./routes/forensics.js";
@@ -113,7 +114,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const routeDeps = { store, relayer, mode, seededSlugs, ensureSeeded };
 
   app.route("/api/accounts", createAccountsRouter(routeDeps));
-  app.route("/api/passkey/pairing", createPairingRouter({ relayer }));
+  app.route("/api/passkey/pairing", createPairingRouter());
   app.route("/api/passkey", createPasskeyRouter(routeDeps));
   app.route("/api", createLedgerRouter(routeDeps));
   app.route("/api/auctions", createAuctionsRouter(routeDeps));
@@ -687,7 +688,7 @@ export function createApp(options: CreateAppOptions = {}) {
           accept.extra.authEntryXdr = built.authEntryXdr;
           accept.extra.authEntryHashHex = built.authEntryHashHex;
           accept.extra.signatureExpirationLedger = built.signatureExpirationLedger;
-          accept.extra.rpId = built.rpId;
+          accept.extra.rpId = resolveRequestRpId(c);
           accept.extra.splitterContractId = built.splitterContractId;
           accept.extra.treasuryAddress = built.treasuryAddress;
           accept.extra.feeBps = built.feeBps;
