@@ -123,7 +123,7 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
         {/* Left: Brand + Primary 2-tab Nav */}
         <div className="flex items-center gap-6">
           <button
@@ -248,14 +248,14 @@ export function Navbar({
             {walletMenuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 mt-2 w-80 origin-top-right rounded-2xl border border-slate-800 bg-slate-900/95 p-2 shadow-2xl shadow-black/60 backdrop-blur-xl"
+                className="absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-80 origin-top-right rounded-2xl border border-slate-800 bg-slate-900/95 p-2 shadow-2xl shadow-black/60 backdrop-blur-xl sm:w-80"
               >
                 <div className="flex items-center justify-between px-2.5 py-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Your Wallets
                   </span>
                   <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/20">
-                    Testnet · $0 Gas
+                    Sandbox · $0 Fees
                   </span>
                 </div>
 

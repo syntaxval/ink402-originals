@@ -91,7 +91,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby={titleId}
-      className="m-auto w-full max-w-lg rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
+      className="m-auto w-[calc(100%-1.5rem)] max-w-lg rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
       style={{ overscrollBehavior: "contain" }}
     >
       <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4">
@@ -217,7 +217,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
           {recoverMutation.isPending ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Creating new passkey &amp; recovering on Stellar…
+              Creating new passkey &amp; restoring your safe…
             </>
           ) : (
             <>
@@ -233,7 +233,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
           ) : (
             <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
           )}
-          StrKey CRC-16 verified · $0 gas · registers a fresh passkey on your safe
+          Checksum verified · $0 fees · registers a fresh passkey on your safe
         </div>
       </form>
     </dialog>

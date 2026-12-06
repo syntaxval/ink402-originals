@@ -291,20 +291,34 @@ export interface PasskeyWalletState {
   rpId: string;
 }
 
-export async function provisionPasskeyWallet(): Promise<PasskeyWalletState> {
+export type SafeCreationStage = "biometric" | "deploying";
+
+export type UnlockStage = "preparing" | "biometric" | "settling";
+
+export async function provisionPasskeyWallet(
+  onStage?: (stage: SafeCreationStage) => void,
+): Promise<PasskeyWalletState> {
+  onStage?.("biometric");
   const cfgRes = await fetch("/api/passkey/config");
   const cfg = (cfgRes.ok ? await cfgRes.json() : { rpId: "localhost", rpName: "ink402" }) as {
     rpId: string;
     rpName: string;
   };
 
+  const shortStamp = new Date().toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const created = await createPasskeyCredential({
     rpId: cfg.rpId,
     rpName: cfg.rpName,
-    userName: `ink402-user-${Date.now().toString(36)}`,
-    displayName: "ink402 Passkey Smart Account",
+    userName: `ink402 · ${shortStamp}`,
+    displayName: "ink402 Safe",
   });
 
+  onStage?.("deploying");
   const res = await fetch("/api/passkey/account", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1043,9 +1057,11 @@ export async function unlockItemWithX402(params: {
   existingEntitlementToken?: string;
   knownOwned?: boolean;
   tipUsdc?: string;
+  onStage?: (stage: UnlockStage) => void;
   onTrace: (entry: HttpTraceEntry) => void;
 }): Promise<UnlockResult> {
-  const { slug, signer, signerMode, knownOwned, tipUsdc, onTrace } = params;
+  const { slug, signer, signerMode, knownOwned, tipUsdc, onStage, onTrace } = params;
+  onStage?.("preparing");
   let existingEntitlementToken = params.existingEntitlementToken;
   const now = () => new Date().toLocaleTimeString();
   const payer = await signer.getAddress();
@@ -1176,6 +1192,7 @@ export async function unlockItemWithX402(params: {
   });
 
   // 2. Sign via WebAuthn Passkey (secp256r1), Ledger WebHID, Agent Vault, or Demo Wallet
+  onStage?.("biometric");
   const nonce = `ink402-${crypto.randomUUID()}`;
   const expirationLedger =
     requirement.extra.signatureExpirationLedger ?? Math.floor(Date.now() / 5000) + 18;
@@ -1250,6 +1267,7 @@ export async function unlockItemWithX402(params: {
   }
 
   // 3. Retry with PAYMENT-SIGNATURE -> Relayer submits real FeeBumpTransaction (~5s on Testnet!)
+  onStage?.("settling");
   const secondRes = await fetch(`/api/items/${encodeURIComponent(slug)}`, {
     headers: {
       [X402_HEADERS.paymentSignature]: encodedSignature,

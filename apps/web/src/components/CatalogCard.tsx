@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { downloadUnlockedItem, formatUsd, getEffectiveTipUsdc } from "../lib/format.js";
-import type { EnglishAuctionState, UnlockResult } from "../lib/x402-client.js";
+import type { EnglishAuctionState, UnlockResult, UnlockStage } from "../lib/x402-client.js";
+import { UnlockCardProgress } from "./DelightProgress.js";
 import { KindIcon } from "./KindIcon.js";
 
 export interface CatalogCardProps {
@@ -28,6 +29,7 @@ export interface CatalogCardProps {
   onTipChange: (slug: string, value: string) => void;
   isUnlockingAny: boolean;
   isUnlockingThis: boolean;
+  unlockStage: UnlockStage | null;
   isBiddingThis: boolean;
   onUnlock: (item: CatalogItemPreview) => void;
   onPlaceBid: (slug: string, amountUsdc: string) => void;
@@ -45,6 +47,7 @@ export function CatalogCard({
   onTipChange,
   isUnlockingAny,
   isUnlockingThis,
+  unlockStage,
   isBiddingThis,
   onUnlock,
   onPlaceBid,
@@ -127,6 +130,14 @@ export function CatalogCard({
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
             {dutchNote}
           </span>
+        )}
+
+        {/* Live Unlocking Shimmer Overlay on Media Stage */}
+        {isUnlockingThis && !unlocked && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-slate-950/70 via-amber-400/10 to-transparent animate-pulse"
+          />
         )}
 
         {/* Stage Content */}
@@ -507,63 +518,63 @@ export function CatalogCard({
                 </div>
               ))}
 
-            {/* Primary Apple-Clean CTA Button */}
-            <div className="flex items-center gap-2">
-              {unlocked && item.accessMode === "unlock_once" ? (
-                <button
-                  type="button"
-                  onClick={() => downloadUnlockedItem(item, unlocked)}
-                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/35 transition hover:bg-emerald-500/25"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download Copy
-                </button>
-              ) : (
-                <>
+            {/* Stepped Progress Bar While Unlocking */}
+            {isUnlockingThis ? (
+              <UnlockCardProgress
+                active={isUnlockingThis}
+                owned={Boolean(item.unlocked)}
+                stage={unlockStage}
+              />
+            ) : (
+              /* Primary Apple-Clean CTA Button */
+              <div className="flex items-center gap-2">
+                {unlocked && item.accessMode === "unlock_once" ? (
                   <button
                     type="button"
-                    onClick={() => onUnlock(item)}
-                    disabled={isUnlockingAny || isAutoLoadingOwned}
-                    className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition disabled:opacity-60 ${
-                      item.unlocked
-                        ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/35 hover:bg-emerald-500/25"
-                        : "bg-slate-50 text-slate-950 shadow-sm hover:bg-white"
-                    }`}
+                    onClick={() => downloadUnlockedItem(item, unlocked)}
+                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/35 transition hover:bg-emerald-500/25"
                   >
-                    {isUnlockingThis ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        {item.unlocked ? "Opening copy…" : "Unlocking…"}
-                      </>
-                    ) : (
-                      <>
-                        {item.unlocked ? (
-                          <Unlock className="h-3.5 w-3.5" />
-                        ) : (
-                          <Lock className="h-3.5 w-3.5" />
-                        )}
-                        {item.accessMode === "pay_per_call"
-                          ? `Run Query · ${formatUsd(totalWithTip)}`
-                          : item.unlocked
-                            ? "Open Your Copy"
-                            : `Unlock · ${formatUsd(totalWithTip)}`}
-                      </>
-                    )}
+                    <Download className="h-3.5 w-3.5" />
+                    Download Copy
                   </button>
-
-                  {unlocked && (
+                ) : (
+                  <>
                     <button
                       type="button"
-                      onClick={() => downloadUnlockedItem(item, unlocked)}
-                      className="inline-flex cursor-pointer items-center justify-center rounded-full border border-slate-700 bg-slate-800 p-2.5 text-slate-200 transition hover:bg-slate-700"
-                      title="Download autographed copy"
+                      onClick={() => onUnlock(item)}
+                      disabled={isUnlockingAny || isAutoLoadingOwned}
+                      className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition disabled:opacity-60 ${
+                        item.unlocked
+                          ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/35 hover:bg-emerald-500/25"
+                          : "bg-slate-50 text-slate-950 shadow-sm hover:bg-white"
+                      }`}
                     >
-                      <Download className="h-3.5 w-3.5" />
+                      {item.unlocked ? (
+                        <Unlock className="h-3.5 w-3.5" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      {item.accessMode === "pay_per_call"
+                        ? `Run Query · ${formatUsd(totalWithTip)}`
+                        : item.unlocked
+                          ? "Open Your Copy"
+                          : `Unlock · ${formatUsd(totalWithTip)}`}
                     </button>
-                  )}
-                </>
-              )}
-            </div>
+
+                    {unlocked && (
+                      <button
+                        type="button"
+                        onClick={() => downloadUnlockedItem(item, unlocked)}
+                        className="inline-flex cursor-pointer items-center justify-center rounded-full border border-slate-700 bg-slate-800 p-2.5 text-slate-200 transition hover:bg-slate-700"
+                        title="Download autographed copy"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

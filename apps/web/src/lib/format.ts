@@ -3,7 +3,15 @@ import type { UnlockResult } from "./x402-client.js";
 
 export type WalletMode = "demo" | "passkey" | "ledger" | "agent";
 
-export type CategoryFilter = "all" | "photo" | "video" | "audio" | "writing" | "api" | "auction";
+export type CategoryFilter =
+  | "all"
+  | "owned"
+  | "photo"
+  | "video"
+  | "audio"
+  | "writing"
+  | "api"
+  | "auction";
 
 export type StudioSection = "publish" | "manage" | "verify";
 

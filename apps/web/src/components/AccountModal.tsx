@@ -114,7 +114,7 @@ export function AccountModal({
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby={titleId}
-      className="m-auto w-full max-w-lg rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
+      className="m-auto w-[calc(100%-1.5rem)] max-w-lg rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
       style={{ overscrollBehavior: "contain" }}
     >
       <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4">
@@ -276,7 +276,7 @@ export function AccountModal({
         {/* Bidirectional Handle <-> Wallet Resolver */}
         <div className="space-y-2.5 border-t border-slate-800/80 pt-4">
           <div className="text-xs font-semibold text-slate-200">
-            Verify Any Creator (@handle ↔ Stellar Address)
+            Verify Any Creator (@handle ↔ Wallet ID)
           </div>
           <form onSubmit={handleLookupSubmit} className="flex gap-2">
             <div className="relative flex-1">

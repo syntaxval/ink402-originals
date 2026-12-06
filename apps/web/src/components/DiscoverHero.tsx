@@ -3,6 +3,7 @@ import type { ActiveWalletSummary, CategoryFilter } from "../lib/format.js";
 
 const CATEGORIES: ReadonlyArray<{ id: CategoryFilter; label: string }> = [
   { id: "all", label: "All" },
+  { id: "owned", label: "My Library" },
   { id: "photo", label: "Photos" },
   { id: "video", label: "Videos" },
   { id: "audio", label: "Audio" },
@@ -77,7 +78,7 @@ export function DiscoverHero({
                 className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-amber-400/10 transition hover:bg-amber-300 disabled:opacity-60"
               >
                 <Fingerprint className="h-4 w-4" />
-                {isProvisioningWallet ? "Setting up wallet…" : "Get Started Free ($500 Testnet)"}
+                {isProvisioningWallet ? "Setting up your safe…" : "Get Started Free ($500 Sandbox)"}
               </button>
             ) : (
               <button
@@ -103,6 +104,7 @@ export function DiscoverHero({
           {CATEGORIES.map((cat) => {
             const isActive = categoryFilter === cat.id;
             const count = categoryCounts[cat.id];
+            const isLibrary = cat.id === "owned";
             return (
               <button
                 key={cat.id}
@@ -112,14 +114,22 @@ export function DiscoverHero({
                 onClick={() => onCategoryChange(cat.id)}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
                   isActive
-                    ? "bg-slate-100 text-slate-950 shadow-sm"
-                    : "border border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700 hover:text-slate-100"
+                    ? isLibrary
+                      ? "bg-emerald-400 text-slate-950 shadow-sm"
+                      : "bg-slate-100 text-slate-950 shadow-sm"
+                    : isLibrary && count > 0
+                      ? "border border-emerald-500/35 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/60"
+                      : "border border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700 hover:text-slate-100"
                 }`}
               >
                 <span>{cat.label}</span>
                 <span
                   className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
-                    isActive ? "bg-slate-950/15 text-slate-900" : "text-slate-500"
+                    isActive
+                      ? "bg-slate-950/15 text-slate-900"
+                      : isLibrary && count > 0
+                        ? "text-emerald-300"
+                        : "text-slate-500"
                   }`}
                 >
                   {count}

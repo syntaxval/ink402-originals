@@ -344,7 +344,7 @@ export function DevicesModal({
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby={titleId}
-      className="m-auto w-full max-w-xl rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
+      className="m-auto w-[calc(100%-1.5rem)] max-w-xl rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
       style={{ overscrollBehavior: "contain" }}
     >
       <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4">
@@ -357,7 +357,7 @@ export function DevicesModal({
               Devices &amp; Emergency Recovery
             </h1>
             <p className="text-[11px] text-slate-400">
-              Multi-passkey Soroban Smart Safe — device nicknames stay private off-chain
+              Manage your linked devices &amp; offline backup — nicknames stay private
             </p>
           </div>
         </div>
@@ -421,7 +421,7 @@ export function DevicesModal({
               {signersQuery.isLoading ? (
                 <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/40 py-6 text-xs text-slate-400">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Reading on-chain signers from Soroban…
+                  Checking your authorized keys…
                 </div>
               ) : isLegacyV1Contract ? (
                 <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
@@ -615,7 +615,7 @@ export function DevicesModal({
                     “{pairingState.deviceLabel}” registered its passkey!
                   </div>
                   <p className="text-[11px] text-slate-300">
-                    Tap Touch ID on this device to authorize it on your Soroban smart safe ($0 gas).
+                    Tap Touch ID on this device to authorize it on your digital safe ($0 fees).
                   </p>
                   <button
                     type="button"
@@ -626,7 +626,7 @@ export function DevicesModal({
                     {approvePairedDeviceMutation.isPending ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        Approving on Stellar…
+                        Authorizing device…
                       </>
                     ) : (
                       <>

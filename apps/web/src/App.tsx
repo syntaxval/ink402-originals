@@ -9,11 +9,12 @@ import {
   subscribeLedgerHidEvents,
 } from "@ink402/signers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountModal } from "./components/AccountModal.js";
 import { CatalogCard } from "./components/CatalogCard.js";
 import { CreatorStudio } from "./components/CreatorStudio.js";
+import { SafeCreationProgress } from "./components/DelightProgress.js";
 import { DevInspectorDrawer } from "./components/DevInspectorDrawer.js";
 import { DevicesModal } from "./components/DevicesModal.js";
 import { DiscoverHero } from "./components/DiscoverHero.js";
@@ -47,8 +48,10 @@ import {
   placeEnglishBid,
   provisionDemoAccount,
   provisionPasskeyWallet,
+  type SafeCreationStage,
   settleEnglishAuctionApi,
   type UnlockResult,
+  type UnlockStage,
   unlockItemWithX402,
 } from "./lib/x402-client.js";
 
@@ -95,6 +98,8 @@ export function App() {
   const [entitlements, setEntitlements] = useState<Record<string, string>>({});
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
   const [unlockingSlug, setUnlockingSlug] = useState<string | null>(null);
+  const [unlockStage, setUnlockStage] = useState<UnlockStage | null>(null);
+  const [safeCreationStage, setSafeCreationStage] = useState<SafeCreationStage | null>(null);
   const [auctionMap, setAuctionMap] = useState<Record<string, EnglishAuctionState>>({});
   const [biddingSlug, setBiddingSlug] = useState<string | null>(null);
   const [tipBySlug, setTipBySlug] = useState<Record<string, string>>({});
@@ -437,7 +442,13 @@ export function App() {
   });
 
   const startPasskeyMutation = useMutation({
-    mutationFn: provisionPasskeyWallet,
+    mutationFn: async () => {
+      try {
+        return await provisionPasskeyWallet((stage) => setSafeCreationStage(stage));
+      } finally {
+        setSafeCreationStage(null);
+      }
+    },
     onSuccess: (wallet) => {
       setErrorBanner(null);
       setPasskeyWallet(wallet);
@@ -491,6 +502,7 @@ export function App() {
         throw new Error("Connect a Passkey or Demo Testnet wallet first.");
       }
       setUnlockingSlug(item.slug);
+      setUnlockStage("preparing");
       try {
         const selectedTip = getEffectiveTipUsdc(item, tipBySlug);
         const result = await unlockItemWithX402({
@@ -500,6 +512,7 @@ export function App() {
           existingEntitlementToken: entitlements[item.slug],
           knownOwned: item.unlocked,
           tipUsdc: selectedTip,
+          onStage: (stage) => setUnlockStage(stage),
           onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
         });
         let latestBalance = balanceUsdc;
@@ -519,6 +532,7 @@ export function App() {
         return { slug: item.slug, result, latestBalance };
       } finally {
         setUnlockingSlug(null);
+        setUnlockStage(null);
       }
     },
     onSuccess: ({ slug, result, latestBalance }) => {
@@ -620,6 +634,7 @@ export function App() {
     const items = catalogQuery.data ?? [];
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
+      if (categoryFilter === "owned" && !item.unlocked && !unlockedMap[item.slug]) return false;
       if (categoryFilter === "photo" && item.kind !== "photo") return false;
       if (categoryFilter === "video" && item.kind !== "video") return false;
       if (categoryFilter === "audio" && item.kind !== "audio") return false;
@@ -648,12 +663,13 @@ export function App() {
         item.kind.toLowerCase().includes(q)
       );
     });
-  }, [catalogQuery.data, categoryFilter, searchQuery]);
+  }, [catalogQuery.data, categoryFilter, searchQuery, unlockedMap]);
 
   const categoryCounts = useMemo<Record<CategoryFilter, number>>(() => {
     const items = catalogQuery.data ?? [];
     return {
       all: items.length,
+      owned: items.filter((i) => Boolean(i.unlocked || unlockedMap[i.slug])).length,
       photo: items.filter((i) => i.kind === "photo").length,
       video: items.filter((i) => i.kind === "video").length,
       audio: items.filter((i) => i.kind === "audio").length,
@@ -663,7 +679,7 @@ export function App() {
         (i) => i.pricing.type === "english_auction" || i.pricing.type === "dutch",
       ).length,
     };
-  }, [catalogQuery.data]);
+  }, [catalogQuery.data, unlockedMap]);
 
   const activeWalletSummary = useMemo<ActiveWalletSummary | null>(() => {
     if (activeWalletMode === "passkey" && passkeyWallet) {
@@ -826,26 +842,10 @@ export function App() {
         onApproveBudget={() => approveBudgetMutation.mutate()}
       />
 
-      <main className={`mx-auto max-w-6xl space-y-8 px-6 pt-8 ${devMode ? "pb-80" : "pb-12"}`}>
-        {startPasskeyMutation.isPending && (
-          <output
-            aria-live="polite"
-            className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-3 text-xs text-amber-100"
-          >
-            <div className="flex items-center gap-2.5">
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-300" />
-              <span>
-                <strong className="font-semibold text-amber-200">
-                  Deploying your Touch ID Smart Safe on Stellar…
-                </strong>{" "}
-                Funding $500 Testnet USDC ($0 gas, ~5s ledger close).
-              </span>
-            </div>
-            <span className="hidden shrink-0 rounded-full bg-amber-400/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200 sm:inline">
-              secp256r1
-            </span>
-          </output>
-        )}
+      <main
+        className={`mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:space-y-8 sm:px-6 sm:pt-8 ${devMode ? "pb-80" : "pb-12"}`}
+      >
+        <SafeCreationProgress active={startPasskeyMutation.isPending} stage={safeCreationStage} />
 
         {errorBanner && (
           <div
@@ -900,9 +900,13 @@ export function App() {
             <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 px-6 py-14 text-center">
               <Search className="h-6 w-6 text-slate-500" />
               <div className="space-y-1">
-                <p className="text-sm font-semibold text-slate-200">No matching drops yet</p>
+                <p className="text-sm font-semibold text-slate-200">
+                  {categoryFilter === "owned" ? "Your library is empty" : "No matching drops yet"}
+                </p>
                 <p className="text-xs text-slate-400">
-                  Try clearing your search or switching to another category.
+                  {categoryFilter === "owned"
+                    ? "Unlock any drop in one tap and it lives here forever — synced across your paired devices."
+                    : "Try clearing your search or switching to another category."}
                 </p>
               </div>
               <div className="flex items-center gap-2 pt-1">
@@ -943,6 +947,7 @@ export function App() {
                   onTipChange={(slug, val) => setTipBySlug((prev) => ({ ...prev, [slug]: val }))}
                   isUnlockingAny={unlockMutation.isPending}
                   isUnlockingThis={unlockingSlug === item.slug}
+                  unlockStage={unlockingSlug === item.slug ? unlockStage : null}
                   isBiddingThis={biddingSlug === item.slug}
                   onUnlock={(target) => unlockMutation.mutate(target)}
                   onPlaceBid={(slug, amountUsdc) => bidMutation.mutate({ slug, amountUsdc })}
