@@ -301,15 +301,24 @@ export function createApp(options: CreateAppOptions = {}) {
         authenticatorDataBase64: string;
         clientDataJsonBase64: string;
       };
+      ed25519?: {
+        signerId: string;
+        signatureBase64: string;
+      };
     } | null;
 
+    const hasWebAuthn = Boolean(body?.webauthn?.signatureBase64);
+    const hasEd25519 = Boolean(body?.ed25519?.signerId && body?.ed25519?.signatureBase64);
     if (
       typeof body?.authEntryXdr !== "string" ||
       typeof body?.signatureExpirationLedger !== "number" ||
-      !body?.webauthn?.signatureBase64
+      (!hasWebAuthn && !hasEd25519)
     ) {
       return c.json(
-        { error: "authEntryXdr, signatureExpirationLedger, and webauthn assertion are required" },
+        {
+          error:
+            "authEntryXdr, signatureExpirationLedger, and webauthn or ed25519 recovery signature are required",
+        },
         400,
       );
     }
@@ -319,7 +328,8 @@ export function createApp(options: CreateAppOptions = {}) {
         contractId: c.req.param("contractId"),
         authEntryXdr: body.authEntryXdr,
         signatureExpirationLedger: body.signatureExpirationLedger,
-        webauthn: body.webauthn,
+        webauthn: hasWebAuthn ? body.webauthn : undefined,
+        ed25519: hasEd25519 ? body.ed25519 : undefined,
         creatorSlugs: seededSlugs,
       });
       return c.json(result, 201);

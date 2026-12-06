@@ -20,6 +20,7 @@ import { DiscoverHero } from "./components/DiscoverHero.js";
 import { HardwareVaultDrawer } from "./components/HardwareVaultDrawer.js";
 import { Navbar } from "./components/Navbar.js";
 import { PairDevicePage } from "./components/PairDevicePage.js";
+import { RecoverWalletModal } from "./components/RecoverWalletModal.js";
 import {
   type ActiveWalletSummary,
   type CategoryFilter,
@@ -80,6 +81,7 @@ export function App() {
   const [showLedgerConsole, setShowLedgerConsole] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showDevicesModal, setShowDevicesModal] = useState(false);
+  const [showRecoverModal, setShowRecoverModal] = useState(false);
   const [pairCode, setPairCode] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get("pair");
@@ -788,6 +790,7 @@ export function App() {
         verifiedHandle={profileQuery.data?.profile?.handle ?? null}
         onOpenAccountModal={() => setShowAccountModal(true)}
         onOpenDevicesModal={() => setShowDevicesModal(true)}
+        onOpenRecoverModal={() => setShowRecoverModal(true)}
       />
 
       <HardwareVaultDrawer
@@ -957,6 +960,29 @@ export function App() {
         onTrace={(entry) => setTraces((prev) => [entry, ...prev])}
         onUpgradePasskey={() => startPasskeyMutation.mutate()}
         isUpgradingPasskey={startPasskeyMutation.isPending}
+      />
+
+      <RecoverWalletModal
+        open={showRecoverModal}
+        onClose={() => setShowRecoverModal(false)}
+        onRecovered={({ wallet, explorerUrl }) => {
+          setErrorBanner(null);
+          setPasskeyWallet(wallet);
+          setActiveWalletMode("passkey");
+          setBalanceUsdc(wallet.balanceUsdc);
+          localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
+          setTraces((prev) => [
+            {
+              id: crypto.randomUUID(),
+              timestamp: new Date().toLocaleTimeString(),
+              step: "PasskeyAccount.add_signer (Recovery)",
+              status: 201,
+              summary: `Recovered Passkey Smart Safe ${wallet.contractId.slice(0, 8)}… with Emergency Recovery Card ($0 gas)`,
+              explorerUrl,
+            },
+            ...prev,
+          ]);
+        }}
       />
 
       <DevInspectorDrawer

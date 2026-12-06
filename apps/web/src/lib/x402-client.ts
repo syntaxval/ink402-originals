@@ -11,6 +11,7 @@ import {
   PasskeySigner,
   type SessionKeySigner,
 } from "@ink402/signers";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 
 export interface LedgerAccountStatus {
   address: string;
@@ -576,6 +577,115 @@ export async function completePairingTicket(params: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ txHash: params.txHash, explorerUrl: params.explorerUrl }),
   });
+}
+
+/**
+ * Trustless wallet recovery: validates the Emergency Recovery Card's StrKey CRC-16 checksums,
+ * creates a brand-new local Touch ID / Face ID passkey, signs PasskeyAccount.add_signer()
+ * purely in the browser using the Ed25519 Recovery Secret (never sent to the server!),
+ * and returns the restored PasskeyWalletState.
+ */
+export async function recoverPasskeyWalletWithCard(params: {
+  contractId: string;
+  recoverySecretKey: string;
+  recoverySignerId?: string;
+}): Promise<{ wallet: PasskeyWalletState; txHash: string; explorerUrl: string }> {
+  const contractId = params.contractId.trim();
+  const secret = params.recoverySecretKey.trim();
+
+  if (!StrKey.isValidContract(contractId)) {
+    throw new Error("Invalid Smart Account address (must be a valid C… Soroban contract ID).");
+  }
+  if (!StrKey.isValidEd25519SecretSeed(secret)) {
+    throw new Error(
+      "Invalid Recovery Secret Key — StrKey CRC-16 checksum failed. Please check for typos.",
+    );
+  }
+
+  const kp = Keypair.fromSecret(secret);
+  const signerId =
+    params.recoverySignerId?.trim() || `recovery-${kp.publicKey().slice(-8).toLowerCase()}`;
+
+  // 1. Create a brand-new passkey on this replacement device
+  const cfgRes = await fetch("/api/passkey/config");
+  const cfg = (cfgRes.ok ? await cfgRes.json() : { rpId: "localhost", rpName: "ink402" }) as {
+    rpId: string;
+    rpName: string;
+  };
+  const created = await createPasskeyCredential({
+    rpId: cfg.rpId,
+    rpName: cfg.rpName,
+    userName: `ink402 Recovered (${new Date().toLocaleDateString()})`,
+  });
+
+  // 2. Prepare unsigned Soroban add_signer auth entry
+  const prepRes = await fetch(
+    `/api/passkey/account/${encodeURIComponent(contractId)}/signers/prepare-add`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        signerId: created.credentialIdBase64Url,
+        signerKind: "webauthn",
+        publicKeyHex: created.publicKeyHex,
+      }),
+    },
+  );
+  if (!prepRes.ok) {
+    const err = (await prepRes.json().catch(() => ({ error: "Prepare recovery failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to prepare recovery transaction");
+  }
+  const prepared = (await prepRes.json()) as {
+    authEntryXdr: string;
+    authEntryHashHex: string;
+    signatureExpirationLedger: number;
+    rpId: string;
+  };
+
+  // 3. Sign the 32-byte Soroban auth entry hash purely in the browser (secret never leaves client!)
+  const hashBytes = new Uint8Array(
+    (prepared.authEntryHashHex.match(/.{2}/g) ?? []).map((b) => Number.parseInt(b, 16)),
+  );
+  const rawSig = kp.sign(hashBytes as Buffer);
+  let binary = "";
+  for (const b of rawSig) binary += String.fromCharCode(b);
+  const signatureBase64 = btoa(binary);
+
+  // 4. Submit Ed25519-authorized add_signer gaslessly via relayer
+  const subRes = await fetch(
+    `/api/passkey/account/${encodeURIComponent(contractId)}/signers/submit`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        authEntryXdr: prepared.authEntryXdr,
+        signatureExpirationLedger: prepared.signatureExpirationLedger,
+        ed25519: { signerId, signatureBase64 },
+      }),
+    },
+  );
+  if (!subRes.ok) {
+    const err = (await subRes.json().catch(() => ({ error: "Recovery failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Recovery signature was rejected by PasskeyAccount");
+  }
+  const submitted = (await subRes.json()) as { txHash: string; explorerUrl: string };
+  const balanceUsdc = await fetchDemoBalance(contractId).catch(() => "0.00");
+
+  const wallet: PasskeyWalletState = {
+    kind: "passkey",
+    contractId,
+    explorerUrl: `https://stellar.expert/explorer/testnet/contract/${contractId}`,
+    credentialId: created.credentialIdBase64Url,
+    balanceUsdc,
+    deployTxHash: submitted.txHash,
+    deployExplorerUrl: submitted.explorerUrl,
+    rpId: prepared.rpId,
+  };
+  return { wallet, txHash: submitted.txHash, explorerUrl: submitted.explorerUrl };
 }
 
 export interface UserProfile {

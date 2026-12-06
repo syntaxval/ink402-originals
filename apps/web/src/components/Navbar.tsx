@@ -8,6 +8,7 @@ import {
   Cpu,
   ExternalLink,
   Fingerprint,
+  KeyRound,
   Loader2,
   PenTool,
   RefreshCw,
@@ -60,6 +61,7 @@ export interface NavbarProps {
   verifiedHandle?: string | null;
   onOpenAccountModal: () => void;
   onOpenDevicesModal: () => void;
+  onOpenRecoverModal: () => void;
 }
 
 export function Navbar({
@@ -95,6 +97,7 @@ export function Navbar({
   verifiedHandle,
   onOpenAccountModal,
   onOpenDevicesModal,
+  onOpenRecoverModal,
 }: NavbarProps) {
   const walletMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -510,6 +513,20 @@ export function Navbar({
                       Devices &amp; Recovery
                     </span>
                     <span className="text-[10px] text-slate-500">QR / Backup →</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenRecoverModal();
+                      onWalletMenuOpenChange(false);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-emerald-200"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                      Recover from Backup Card
+                    </span>
+                    <span className="text-[10px] text-slate-500">Restore →</span>
                   </button>
                   <button
                     type="button"

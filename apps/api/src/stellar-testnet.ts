@@ -155,6 +155,29 @@ function buildWebAuthnSignatureScVal(webauthn: {
   ]);
 }
 
+function buildEd25519SignatureScVal(ed25519: {
+  signerId: string;
+  signatureBase64: string;
+}): xdr.ScVal {
+  const sigBytes = Buffer.from(ed25519.signatureBase64, "base64");
+  if (sigBytes.length !== 64) {
+    throw new Error(`Expected 64-byte Ed25519 signature, got ${sigBytes.length}`);
+  }
+  // PasskeyAccount v2: AccountSignature::Ed25519(Ed25519SigData)
+  // Map keys MUST be sorted alphabetically: signature, signer_id
+  const sigMap = xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("signature"),
+      val: xdr.ScVal.scvBytes(sigBytes),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("signer_id"),
+      val: xdr.ScVal.scvBytes(Buffer.from(ed25519.signerId, "utf8")),
+    }),
+  ]);
+  return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Ed25519"), sigMap]);
+}
+
 export interface PasskeyAccountResult {
   contractId: string;
   explorerUrl: string;
@@ -1115,18 +1138,23 @@ export class StellarTestnetRelayer {
   }
 
   /**
-   * Submit a Touch-ID-signed PasskeyAccount management operation (add_signer / remove_signer)
-   * gaslessly via the relayer and return the updated on-chain signer list.
+   * Submit a signed PasskeyAccount management operation (add_signer / remove_signer)
+   * authorized by either an existing Touch ID passkey OR an Ed25519 Emergency Recovery Card,
+   * gaslessly via the relayer, and return the updated on-chain signer list.
    */
   async submitPasskeyManagementTx(params: {
     contractId: string;
     authEntryXdr: string;
     signatureExpirationLedger: number;
-    webauthn: {
+    webauthn?: {
       credentialId?: string;
       signatureBase64: string;
       authenticatorDataBase64: string;
       clientDataJsonBase64: string;
+    };
+    ed25519?: {
+      signerId: string;
+      signatureBase64: string;
     };
     creatorSlugs: string[];
   }): Promise<{ txHash: string; explorerUrl: string; signers: PasskeySignerInfo[] }> {
@@ -1146,10 +1174,18 @@ export class StellarTestnetRelayer {
       throw new Error("Authorization does not target PasskeyAccount add_signer/remove_signer");
     }
 
-    const webAuthnSigScVal = buildWebAuthnSignatureScVal(params.webauthn);
+    const accountSigScVal = params.ed25519
+      ? buildEd25519SignatureScVal(params.ed25519)
+      : params.webauthn
+        ? buildWebAuthnSignatureScVal(params.webauthn)
+        : null;
+    if (!accountSigScVal) {
+      throw new Error("Either webauthn or ed25519 recovery signature is required");
+    }
+
     const signedEntry = await authorizeEntry(
       entry,
-      async () => ({ signatureScVal: webAuthnSigScVal }),
+      async () => ({ signatureScVal: accountSigScVal }),
       params.signatureExpirationLedger,
       Networks.TESTNET,
     );

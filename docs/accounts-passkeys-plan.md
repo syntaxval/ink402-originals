@@ -56,9 +56,10 @@ Upgrade `contracts/passkey-account/src/lib.rs` from a single stored public key t
 
 - **Off-Chain Library & Studio:** Recovered via optional verified email (entitlements, re-downloads, and Studio management remain intact even if all passkeys are lost).
 - **On-Chain Safe (`C...`) — v1 (100% Trustless):**
-  - Gentle nudge once a user publishes or holds > \$20: add a 2nd device or print a 1-time **Emergency Recovery Card** (an Ed25519 backup key registered via `add_signer` on `PasskeyAccount`, printed once as a QR/code).
-- **On-Chain Safe (`C...`) — v2 Backlog (Time-Locked Guardian):**
-  - Opt-in designated Guardian (email-verified `ink402` recovery key or trusted friend) that **cannot spend funds** — can only propose a new passkey with a **48–72h on-chain timelock** that the real owner can cancel anytime.
+  - Gentle nudge once a user publishes or holds > \$20: add a 2nd device or print a 1-time **Emergency Recovery Card** (an Ed25519 backup key registered via `add_signer` on `PasskeyAccount`, with built-in StrKey CRC-16 checksum validation and browser-only signing during restore).
+- **On-Chain Safe (`C...`) — v2/v3 Backlog:**
+  - **12-Word BIP-39 / SEP-0005 Recovery Phrase** (128-bit entropy + built-in checksum, derived via `m/44'/148'/0'`) as a more human-friendly alternative to raw `S...` keys for paper backups (inspired by Redshift).
+  - **Time-Locked Guardian:** Opt-in designated Guardian (email-verified `ink402` recovery key or trusted friend) that **cannot spend funds** — can only propose a new passkey with a **48–72h on-chain timelock** that the real owner can cancel anytime.
 
 ---
 
