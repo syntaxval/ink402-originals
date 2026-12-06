@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  Ban,
   ExternalLink,
   Eye,
   Layers,
@@ -14,6 +15,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { formatUsd, type StudioSection } from "../lib/format.js";
 import {
   type AutographVerifyResult,
+  cancelEnglishAuctionApi,
   fetchStudioItems,
   type HttpTraceEntry,
   publishCreatorItem,
@@ -43,6 +45,31 @@ export function CreatorStudio({
   onError,
 }: CreatorStudioProps) {
   const queryClient = useQueryClient();
+
+  const [confirmCancelSlug, setConfirmCancelSlug] = useState<string | null>(null);
+  const cancelAuctionMutation = useMutation({
+    mutationFn: (slug: string) => cancelEnglishAuctionApi(slug),
+    onSuccess: (res, slug) => {
+      onError(null);
+      setConfirmCancelSlug(null);
+      void queryClient.invalidateQueries({ queryKey: ["studio-items"] });
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      onPublished({
+        id: crypto.randomUUID(),
+        timestamp: new Date().toLocaleTimeString(),
+        step: `POST /api/auctions/${slug}/cancel`,
+        status: 200,
+        summary: res.cancelled.refundedBidder
+          ? `Auction cancelled & refunded ${res.cancelled.refundedAmountUsdc} USDC to ${res.cancelled.refundedBidder.slice(0, 8)}…`
+          : "Auction cancelled (no active bids to refund) and unpublished.",
+        explorerUrl: res.cancelled.explorerUrl,
+      });
+    },
+    onError: (err) => {
+      setConfirmCancelSlug(null);
+      onError(err.message);
+    },
+  });
 
   // Manage Drops inline edit state
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -403,6 +430,37 @@ export function CreatorStudio({
                               </>
                             )}
                           </button>
+                          {drop.pricing.type === "english_auction" && !drop.archived && (
+                            <button
+                              type="button"
+                              disabled={cancelAuctionMutation.isPending}
+                              title="Cancel this auction and refund the highest bidder in full"
+                              onClick={() => {
+                                if (confirmCancelSlug === drop.slug) {
+                                  cancelAuctionMutation.mutate(drop.slug);
+                                } else {
+                                  setConfirmCancelSlug(drop.slug);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (confirmCancelSlug === drop.slug) setConfirmCancelSlug(null);
+                              }}
+                              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                                confirmCancelSlug === drop.slug
+                                  ? "border-rose-400 bg-rose-500/20 text-rose-100"
+                                  : "border-rose-500/35 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                              }`}
+                            >
+                              {cancelAuctionMutation.isPending ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Ban className="h-3.5 w-3.5" />
+                              )}
+                              {confirmCancelSlug === drop.slug
+                                ? "Click to confirm refund"
+                                : "Cancel & Refund"}
+                            </button>
+                          )}
                         </div>
                       </div>
 

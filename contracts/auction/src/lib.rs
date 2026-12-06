@@ -23,6 +23,7 @@ pub enum AuctionError {
     AuctionAlreadySettled = 7,
     BidTooLow = 8,
     Overflow = 9,
+    Unauthorized = 10,
 }
 
 #[contracttype]
@@ -57,6 +58,21 @@ pub struct AuctionSettleResult {
     pub creator_amount: i128,
     pub fee_amount: i128,
     pub fee_bps: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuctionCancelResult {
+    pub refunded_bidder: Option<Address>,
+    pub refunded_amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuctionCancelled {
+    pub item_slug: String,
+    pub refunded_bidder: Option<Address>,
+    pub refunded_amount: i128,
 }
 
 #[contractevent]
@@ -285,6 +301,65 @@ impl Ink402EnglishAuction {
             creator_amount,
             fee_amount,
             fee_bps,
+        })
+    }
+
+    /// Compliance / moderation safety hatch: allows the contract admin to cancel an
+    /// unsettled auction at any time and atomically refund 100% of the escrowed highest bid.
+    pub fn admin_cancel_and_refund(
+        env: Env,
+        admin: Address,
+        item_slug: String,
+    ) -> Result<AuctionCancelResult, AuctionError> {
+        admin.require_auth();
+        let stored_admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        if admin != stored_admin {
+            return Err(AuctionError::Unauthorized);
+        }
+
+        let key = DataKey::Auction(item_slug.clone());
+        let mut state: AuctionState = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(AuctionError::AuctionNotFound)?;
+
+        if state.settled {
+            return Err(AuctionError::AuctionAlreadySettled);
+        }
+
+        let refunded_bidder = state.highest_bidder.take();
+        let refunded_amount = state.highest_bid;
+
+        if let Some(ref bidder) = refunded_bidder {
+            if refunded_amount > 0 {
+                let contract_addr = env.current_contract_address();
+                let token_client = token::Client::new(&env, &state.token);
+                token_client.transfer(&contract_addr, bidder, &refunded_amount);
+            }
+        }
+
+        state.highest_bid = 0;
+        state.settled = true;
+
+        env.storage().persistent().set(&key, &state);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_BUMP);
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_BUMP);
+
+        AuctionCancelled {
+            item_slug,
+            refunded_bidder: refunded_bidder.clone(),
+            refunded_amount,
+        }
+        .publish(&env);
+
+        Ok(AuctionCancelResult {
+            refunded_bidder,
+            refunded_amount,
         })
     }
 

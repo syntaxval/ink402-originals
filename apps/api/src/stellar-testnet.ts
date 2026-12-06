@@ -2167,6 +2167,59 @@ export class StellarTestnetRelayer {
     };
   }
 
+  /**
+   * Compliance / moderation safety hatch: cancel an unsettled English auction on-chain
+   * and atomically refund 100% of the escrowed highest bid back to the leader.
+   */
+  async cancelAndRefundEnglishAuction(
+    itemSlug: string,
+    creatorSlugs: string[],
+  ): Promise<{
+    txHash: string;
+    explorerUrl: string;
+    refundedBidder: string | null;
+    refundedAmountUsdc: string;
+  }> {
+    const init = await this.ensureInitialized(creatorSlugs);
+    if (!init.auctionContractId) {
+      throw new Error("Ink402EnglishAuction is not deployed.");
+    }
+
+    const relayerAccount = await this.horizon.loadAccount(init.relayerKeypair.publicKey());
+    const auction = new Contract(init.auctionContractId);
+    const rawTx = new TransactionBuilder(relayerAccount, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        auction.call(
+          "admin_cancel_and_refund",
+          new Address(init.relayerKeypair.publicKey()).toScVal(),
+          nativeToScVal(itemSlug, { type: "string" }),
+        ),
+      )
+      .setTimeout(60)
+      .build();
+
+    const prepared = await this.sorobanRpc.prepareTransaction(rawTx);
+    prepared.sign(init.relayerKeypair);
+    const submitted = await this.submitSorobanTx(prepared);
+
+    const retval = submitted.returnValue
+      ? (scValToNative(submitted.returnValue) as {
+          refunded_bidder: string | null;
+          refunded_amount: bigint;
+        })
+      : null;
+
+    return {
+      txHash: submitted.txHash,
+      explorerUrl: getStellarExplorerTxUrl(STELLAR_NETWORKS.testnet, submitted.txHash),
+      refundedBidder: retval?.refunded_bidder ?? null,
+      refundedAmountUsdc: atomicUnitsToUsdc(BigInt(retval?.refunded_amount ?? 0n)),
+    };
+  }
+
   private async submitFeeBumpViaSorobanRpc(
     feeBumpTx: ReturnType<typeof TransactionBuilder.buildFeeBumpTransaction>,
   ): Promise<{ txHash: string; ledger: number }> {

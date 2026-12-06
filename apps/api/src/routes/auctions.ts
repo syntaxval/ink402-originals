@@ -149,5 +149,26 @@ export function createAuctionsRouter(deps: {
     }
   });
 
+  router.post("/:slug/cancel", async (c) => {
+    await ensureSeeded();
+    if (mode !== "live" || !relayer) {
+      return c.json({ error: "English Auctions require live Stellar Testnet" }, 400);
+    }
+    const slug = c.req.param("slug");
+    const item = await store.getItemBySlug(slug);
+    if (!item) return c.json({ error: "Item not found" }, 404);
+
+    try {
+      const cancelled = await relayer.cancelAndRefundEnglishAuction(slug, seededSlugs);
+      await store.updateItem(slug, { archived: true });
+      return c.json({ cancelled });
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Failed to cancel auction" },
+        400,
+      );
+    }
+  });
+
   return router;
 }

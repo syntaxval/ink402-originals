@@ -245,6 +245,33 @@ export async function placeEnglishBid(params: {
   };
 }
 
+export async function cancelEnglishAuctionApi(slug: string): Promise<{
+  cancelled: {
+    txHash: string;
+    explorerUrl: string;
+    refundedBidder: string | null;
+    refundedAmountUsdc: string;
+  };
+}> {
+  const res = await fetch(`/api/auctions/${encodeURIComponent(slug)}/cancel`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({ error: "Cancel failed" }))) as {
+      error?: string;
+    };
+    throw new Error(err.error ?? "Failed to cancel auction");
+  }
+  return (await res.json()) as {
+    cancelled: {
+      txHash: string;
+      explorerUrl: string;
+      refundedBidder: string | null;
+      refundedAmountUsdc: string;
+    };
+  };
+}
+
 export async function settleEnglishAuctionApi(slug: string): Promise<{
   settled: {
     txHash: string;
