@@ -20,7 +20,7 @@ function parseRecoveryCardText(text: string): {
     /(?:Smart Account \(C\.\.\.\)|Account Safe ID):\s*(C[A-Z2-7]{55})/,
   );
   const signerMatch = text.match(/Recovery Signer ID:\s*([^\s\r\n]+)/);
-  const phraseMatch = text.match(/12-Word Recovery Phrase:\s*([a-zA-Z]+(?:\s+[a-zA-Z]+){11,23})/);
+  const phraseMatch = text.match(/12-word recovery phrase:\s*([a-zA-Z]+(?:\s+[a-zA-Z]+){11,23})/i);
   const secretMatch = text.match(/Recovery Secret Key:\s*(S[A-Z2-7]{55})/);
   return {
     contractId: contractMatch?.[1],
@@ -84,7 +84,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
     const parsed = parseRecoveryCardText(text);
     if (!parsed.contractId || !parsed.recoveryCredential) {
       setErrorMsg(
-        "Could not find a valid Account Safe ID and 12-Word Phrase (or backup key) in that file.",
+        "Could not find a valid account safe ID and 12-word phrase (or backup key) in that file.",
       );
       return;
     }
@@ -115,10 +115,10 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
           </div>
           <div>
             <h1 id={titleId} className="text-sm font-semibold text-slate-100">
-              Recover Your Safe
+              Recover your safe
             </h1>
             <p className="text-[11px] text-slate-400">
-              Verified locally in your browser — your 12 words never leave this device
+              Verified locally in your browser. Your 12 words never leave this device.
             </p>
           </div>
         </div>
@@ -155,11 +155,11 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
           <Upload className="h-5 w-5 text-emerald-400" />
           <span className="text-xs font-medium text-slate-200">
             {cardLoadedName
-              ? `Loaded ${cardLoadedName} ✓`
-              : "Drop your ink402-recovery-card.txt here (or click to browse)"}
+              ? `Loaded ${cardLoadedName}`
+              : "Drop your ink402-recovery-card.txt here, or click to browse"}
           </span>
           <span className="text-[10px] text-slate-500">
-            Or enter your Account Safe ID &amp; 12-word recovery phrase below
+            Or enter your account safe ID and 12-word recovery phrase below
           </span>
           <input
             type="file"
@@ -175,7 +175,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <label htmlFor="recover-contract" className="text-xs font-medium text-slate-300">
-              Account Safe ID
+              Account safe ID
             </label>
             {contractId.trim().length > 0 && (
               <span
@@ -183,7 +183,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
                   contractValid ? "text-emerald-400" : "text-rose-400"
                 }`}
               >
-                {contractValid ? "Valid ID ✓" : "Invalid Safe ID"}
+                {contractValid ? "Valid ID" : "Invalid safe ID"}
               </span>
             )}
           </div>
@@ -200,7 +200,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <label htmlFor="recover-secret" className="text-xs font-medium text-slate-300">
-              12-Word Recovery Phrase <span className="text-slate-500">(or legacy S… key)</span>
+              12-word recovery phrase <span className="text-slate-500">(or legacy S… key)</span>
             </label>
             {trimmedRecovery.length > 0 && (
               <span
@@ -209,9 +209,9 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
                 }`}
               >
                 {isPhraseValid
-                  ? "12-Word Phrase Valid ✓"
+                  ? "12-word phrase valid"
                   : isSecretValid
-                    ? "Backup Key Valid ✓"
+                    ? "Backup key valid"
                     : "Check spelling or word count"}
               </span>
             )}
@@ -238,12 +238,12 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
           {recoverMutation.isPending ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Creating new passkey &amp; restoring your safe…
+              Creating new passkey and restoring your safe…
             </>
           ) : (
             <>
               <Fingerprint className="h-4 w-4" />
-              Create New Passkey &amp; Recover Safe
+              Create new passkey and recover safe
             </>
           )}
         </button>
@@ -254,7 +254,7 @@ export function RecoverWalletModal({ open, onClose, onRecovered }: RecoverWallet
           ) : (
             <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
           )}
-          Verified locally · $0 fees · registers a fresh passkey on your safe
+          Verified locally with $0 fees. Registers a new passkey on your safe.
         </div>
       </form>
     </dialog>

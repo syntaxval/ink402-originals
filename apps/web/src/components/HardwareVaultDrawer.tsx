@@ -84,7 +84,7 @@ export function HardwareVaultDrawer({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Hardware & Agent Vault"
+      aria-label="Hardware and agent vault"
       className="fixed inset-0 z-50 flex justify-end"
     >
       {/* Backdrop */}
@@ -103,7 +103,7 @@ export function HardwareVaultDrawer({
               <Cpu className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">Hardware &amp; Agent Vault</h2>
+              <h2 className="text-sm font-semibold text-slate-100">Hardware &amp; agent vault</h2>
               <p className="text-[11px] text-slate-400">
                 Sign directly on Ledger or set an AI spending cap
               </p>
@@ -134,7 +134,7 @@ export function HardwareVaultDrawer({
                   }`}
                 />
                 <h3 className="text-xs font-semibold text-slate-100">
-                  {ledgerProductName ?? "Ledger Hardware Wallet"}
+                  {ledgerProductName ?? "Ledger hardware wallet"}
                 </h3>
               </div>
               <div className="flex items-center gap-1.5">
@@ -148,12 +148,12 @@ export function HardwareVaultDrawer({
                   }`}
                 >
                   {ledgerHwStatus === "ready"
-                    ? "Stellar App Ready"
+                    ? "Stellar app ready"
                     : ledgerHwStatus === "app_closed"
-                      ? "Open Stellar App"
+                      ? "Open Stellar app"
                       : ledgerHwStatus === "unsupported"
-                        ? "Unsupported Browser"
-                        : "Not Connected"}
+                        ? "Unsupported browser"
+                        : "Not connected"}
                 </span>
                 {ledgerHwStatus !== "unsupported" && (
                   <button
@@ -172,7 +172,7 @@ export function HardwareVaultDrawer({
             {ledgerHwStatus === "ready" && ledgerSigner && ledgerStatus ? (
               <div className="space-y-3">
                 <div className="flex items-baseline justify-between rounded-xl bg-slate-950/80 px-3.5 py-3">
-                  <span className="text-xs text-slate-400">Available Balance</span>
+                  <span className="text-xs text-slate-400">Available balance</span>
                   <span className="font-mono text-lg font-semibold tabular-nums text-slate-100">
                     ${Number(ledgerStatus.balanceUsdc).toFixed(2)}{" "}
                     <span className="text-xs font-normal text-slate-400">USDC</span>
@@ -192,7 +192,7 @@ export function HardwareVaultDrawer({
                         : "bg-sky-400 text-slate-950 hover:bg-sky-300"
                     }`}
                   >
-                    {activeWalletMode === "ledger" ? "Active Wallet ✓" : "Use for Purchases"}
+                    {activeWalletMode === "ledger" ? "Active wallet" : "Use for purchases"}
                   </button>
                 </div>
 
@@ -209,7 +209,7 @@ export function HardwareVaultDrawer({
                         Confirm on your Ledger…
                       </>
                     ) : (
-                      "Activate & Fund $500 Testnet USDC"
+                      "Activate and fund $500 testnet USDC"
                     )}
                   </button>
                 )}
@@ -238,7 +238,7 @@ export function HardwareVaultDrawer({
                         {ledgerSigner.appConfig.version}
                       </div>
                       <div>
-                        <span className="text-slate-500">Mode:</span> Clear-Signed 2-Op Atomic Split
+                        <span className="text-slate-500">Mode:</span> Clear-signed 2-op atomic split
                         ($0 gas)
                       </div>
                     </div>
@@ -248,9 +248,8 @@ export function HardwareVaultDrawer({
             ) : ledgerHwStatus === "app_closed" ? (
               <div className="space-y-3">
                 <p className="text-xs leading-relaxed text-slate-300">
-                  Your <strong className="text-slate-100">{ledgerProductName ?? "Ledger"}</strong>{" "}
-                  is plugged in! Unlock it with your PIN and open the{" "}
-                  <strong className="text-amber-300">Stellar</strong> app on the device.
+                  Your {ledgerProductName ?? "Ledger"} is plugged in. Unlock it with your PIN and
+                  open the Stellar app on the device.
                 </p>
                 <button
                   type="button"
@@ -263,14 +262,14 @@ export function HardwareVaultDrawer({
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  {isProbingLedger ? "Checking Ledger…" : "I Opened Stellar — Re-check"}
+                  {isProbingLedger ? "Checking Ledger…" : "I opened Stellar, check again"}
                 </button>
               </div>
             ) : (
               <div className="space-y-3">
                 <p className="text-xs leading-relaxed text-slate-400">
-                  Plug in your Ledger via USB, unlock it, open the Stellar app, and pair it once.
-                  Chrome will remember it automatically afterwards.
+                  Plug in your Ledger over USB, unlock it, open the Stellar app, and pair it once.
+                  Chrome remembers it after that.
                 </p>
                 <button
                   type="button"
@@ -286,7 +285,7 @@ export function HardwareVaultDrawer({
                   {isConnectingLedger
                     ? "Connecting…"
                     : isWebHidSupported()
-                      ? "Pair Ledger via USB"
+                      ? "Pair Ledger over USB"
                       : "Use Chrome or Edge for USB"}
                 </button>
               </div>
@@ -298,7 +297,7 @@ export function HardwareVaultDrawer({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bot className="h-4 w-4 text-violet-300" />
-                <h3 className="text-xs font-semibold text-slate-100">AI Agent Allowance</h3>
+                <h3 className="text-xs font-semibold text-slate-100">AI agent allowance</h3>
               </div>
               {agentPolicy && (
                 <a
@@ -314,14 +313,14 @@ export function HardwareVaultDrawer({
             </div>
 
             <p className="text-xs leading-relaxed text-slate-400">
-              Give an AI assistant a capped spending allowance — enforced on-chain so it can never
-              overspend.
+              Give an AI assistant a capped spending allowance. The contract enforces the cap
+              on-chain so it cannot overspend.
             </p>
 
             {agentSession && agentPolicy && (
               <div className="space-y-2.5 rounded-xl bg-slate-950/80 p-3.5">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-xs text-slate-400">Remaining Allowance</span>
+                  <span className="text-xs text-slate-400">Remaining allowance</span>
                   <span className="font-mono text-sm font-semibold tabular-nums text-violet-200">
                     ${Number(agentPolicy.remainingUsdc).toFixed(2)}{" "}
                     <span className="text-xs font-normal text-slate-400">
@@ -361,12 +360,12 @@ export function HardwareVaultDrawer({
                         : "bg-violet-400 text-slate-950 hover:bg-violet-300"
                     }`}
                   >
-                    {activeWalletMode === "agent" ? "Active Wallet ✓" : "Use Agent Wallet"}
+                    {activeWalletMode === "agent" ? "Active wallet" : "Use agent wallet"}
                   </button>
                 </div>
                 {(showLedgerTechDetails || devMode) && (
                   <div className="truncate border-t border-slate-800/80 pt-2 font-mono text-[10px] text-slate-500">
-                    Agent Key: {agentPolicy.agent}
+                    Agent key: {agentPolicy.agent}
                   </div>
                 )}
               </div>
@@ -375,7 +374,7 @@ export function HardwareVaultDrawer({
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
                 <label htmlFor="budget-total" className="text-[11px] text-slate-400">
-                  Total Allowance ($)
+                  Total allowance ($)
                 </label>
                 <input
                   id="budget-total"
@@ -386,7 +385,7 @@ export function HardwareVaultDrawer({
               </div>
               <div className="space-y-1">
                 <label htmlFor="budget-pertx" className="text-[11px] text-slate-400">
-                  Max per Unlock ($)
+                  Max per unlock ($)
                 </label>
                 <input
                   id="budget-pertx"
@@ -411,9 +410,9 @@ export function HardwareVaultDrawer({
                   Confirm on your Ledger…
                 </>
               ) : ledgerHwStatus !== "ready" ? (
-                "Connect Ledger to Approve Allowance"
+                "Connect Ledger to approve allowance"
               ) : (
-                `Approve $${budgetTotalCap} Allowance on Ledger`
+                `Approve $${budgetTotalCap} allowance on Ledger`
               )}
             </button>
           </div>

@@ -74,7 +74,7 @@ export function DevicesModal({
   const [privateLabels, setPrivateLabels] = useState<Record<string, string>>(loadPrivateLabels);
   const [editingSignerId, setEditingSignerId] = useState<string | null>(null);
   const [editingLabelValue, setEditingLabelValue] = useState("");
-  const [newDeviceName, setNewDeviceName] = useState("My Phone");
+  const [newDeviceName, setNewDeviceName] = useState("My phone");
   const [pairingCode, setPairingCode] = useState<string | null>(null);
   const [pairingExpiresAtMs, setPairingExpiresAtMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -160,7 +160,7 @@ export function DevicesModal({
       if (!passkeyWallet) throw new Error("Create a Touch ID Passkey wallet first.");
       const started = await startDevicePairing({
         contractId: passkeyWallet.contractId,
-        deviceLabel: newDeviceName || "Secondary Device",
+        deviceLabel: newDeviceName || "Secondary device",
       });
       const pairUrl = `${window.location.origin}/?pair=${encodeURIComponent(started.code)}`;
       const qr = await QRCode.toDataURL(pairUrl, {
@@ -292,7 +292,7 @@ export function DevicesModal({
     },
     onSuccess: (card) => {
       setErrorMsg(null);
-      setPrivateLabels(savePrivateLabel(card.signerId, "Emergency Recovery Card"));
+      setPrivateLabels(savePrivateLabel(card.signerId, "Emergency recovery card"));
       setRecoveryCard(card);
       onTrace({
         id: crypto.randomUUID(),
@@ -314,21 +314,21 @@ export function DevicesModal({
     const words = recoveryCard.phrase.split(" ");
     const numberedWords = words.map((w, idx) => `${String(idx + 1).padStart(2, " ")}. ${w}`);
     const text = [
-      "ink402 — EMERGENCY RECOVERY CARD (KEEP OFFLINE & PRIVATE)",
-      "=========================================================",
+      "ink402: EMERGENCY RECOVERY CARD (KEEP OFFLINE AND PRIVATE)",
+      "===========================================================",
       `Account Safe ID:        ${recoveryCard.contractId}`,
       `Recovery Signer ID:     ${recoveryCard.signerId}`,
       "",
-      "12-Word Recovery Phrase (keep in exact order):",
-      `12-Word Recovery Phrase: ${recoveryCard.phrase}`,
+      "12-word recovery phrase (keep in exact order):",
+      `12-word recovery phrase: ${recoveryCard.phrase}`,
       "",
       ...numberedWords,
       "",
-      "Advanced Backup Key (derived from the 12 words above):",
+      "Advanced backup key (derived from the 12 words above):",
       `Recovery Public Key:    ${recoveryCard.publicKey}`,
       `Recovery Secret Key:    ${recoveryCard.secretKey}`,
       "",
-      "Store this card safely offline (paper or password manager).",
+      "Store this card offline on paper or in a password manager.",
       "Anyone with these 12 words can restore access to your safe.",
     ].join("\n");
     const blob = new Blob([text], { type: "text/plain" });
@@ -366,10 +366,10 @@ export function DevicesModal({
           </div>
           <div>
             <h1 id={titleId} className="text-sm font-semibold text-slate-100">
-              Devices &amp; Emergency Recovery
+              Devices &amp; emergency recovery
             </h1>
             <p className="text-[11px] text-slate-400">
-              Manage your linked devices &amp; offline backup — nicknames stay private
+              Manage your linked devices and offline backup. Device nicknames stay private.
             </p>
           </div>
         </div>
@@ -405,7 +405,7 @@ export function DevicesModal({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Authorized Keys ({signers.length})
+                    Authorized keys ({signers.length})
                   </h2>
                   <button
                     type="button"
@@ -438,9 +438,8 @@ export function DevicesModal({
               ) : isLegacyV1Contract ? (
                 <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
                   <p className="leading-relaxed">
-                    Your current passkey wallet was deployed with <strong>v1</strong> (single-key).
-                    Deploy a fresh <strong>v2 Multi-Passkey Smart Safe</strong> to unlock QR device
-                    pairing and Emergency Recovery Cards.
+                    Your current passkey wallet uses v1 (single-key). Deploy a v2 multi-passkey safe
+                    to add QR device pairing and recovery cards.
                   </p>
                   {onUpgradePasskey && (
                     <button
@@ -452,12 +451,12 @@ export function DevicesModal({
                       {isUpgradingPasskey ? (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" />
-                          Deploying v2 Multi-Passkey Safe…
+                          Deploying v2 multi-passkey safe…
                         </>
                       ) : (
                         <>
                           <Sparkles className="h-4 w-4" />
-                          Upgrade to v2 Multi-Passkey Safe ($500 Testnet)
+                          Upgrade to v2 multi-passkey safe ($500 testnet)
                         </>
                       )}
                     </button>
@@ -469,9 +468,9 @@ export function DevicesModal({
                     const isCurrent = s.signerId === passkeyWallet.credentialId;
                     const defaultLabel =
                       s.kind === "ed25519"
-                        ? "Emergency Recovery Card"
+                        ? "Emergency recovery card"
                         : idx === 0
-                          ? "Primary Passkey"
+                          ? "Primary passkey"
                           : `Passkey #${idx + 1}`;
                     const displayLabel = privateLabels[s.signerId] ?? defaultLabel;
                     const isEditing = editingSignerId === s.signerId;
@@ -552,13 +551,13 @@ export function DevicesModal({
                                 </button>
                                 {isCurrent && (
                                   <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
-                                    This Device
+                                    This device
                                   </span>
                                 )}
                               </div>
                             )}
                             <div className="truncate font-mono text-[10px] text-slate-500">
-                              {s.kind === "ed25519" ? "Ed25519 Backup" : "WebAuthn P-256"} ·{" "}
+                              {s.kind === "ed25519" ? "Ed25519 backup" : "WebAuthn P-256"} ·{" "}
                               {s.signerId.slice(0, 14)}…
                             </div>
                           </div>
@@ -589,13 +588,11 @@ export function DevicesModal({
             <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
               <div className="flex items-center gap-2">
                 <QrCode className="h-4 w-4 text-sky-400" />
-                <h2 className="text-xs font-semibold text-slate-100">
-                  Add Another Device (Phone / Tablet / Laptop)
-                </h2>
+                <h2 className="text-xs font-semibold text-slate-100">Add another device</h2>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-400">
-                Scan the QR code in Safari or Chrome on your second device — no native app needed.
-                Then tap Touch ID here to vouch for it on-chain.
+                Scan the QR code in Safari or Chrome on your second device, with no app to install.
+                Then confirm with Touch ID here to authorize it on-chain.
               </p>
 
               {!pairingCode ? (
@@ -624,7 +621,7 @@ export function DevicesModal({
               ) : pairingState?.status === "device_ready" ? (
                 <div className="space-y-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5">
                   <div className="text-xs font-semibold text-emerald-200">
-                    “{pairingState.deviceLabel}” registered its passkey!
+                    "{pairingState.deviceLabel}" registered its passkey.
                   </div>
                   <p className="text-[11px] text-slate-300">
                     Tap Touch ID on this device to authorize it on your digital safe ($0 fees).
@@ -643,7 +640,7 @@ export function DevicesModal({
                     ) : (
                       <>
                         <Fingerprint className="h-4 w-4" />
-                        Approve “{pairingState.deviceLabel}” with Touch ID
+                        Approve "{pairingState.deviceLabel}" with Touch ID
                       </>
                     )}
                   </button>
@@ -659,7 +656,7 @@ export function DevicesModal({
                   )}
                   <div className="flex items-center gap-2 text-[11px] text-sky-300">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Waiting for “{newDeviceName || "Secondary Device"}” to scan…</span>
+                    <span>Waiting for "{newDeviceName || "Secondary device"}" to scan…</span>
                     <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] tabular-nums text-amber-300 ring-1 ring-slate-800">
                       {pairingCountdown}
                     </span>
@@ -708,19 +705,19 @@ export function DevicesModal({
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 text-emerald-400" />
                 <h2 className="text-xs font-semibold text-slate-100">
-                  12-Word Emergency Recovery Card
+                  12-word emergency recovery card
                 </h2>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-400">
-                Generates a personal 12-word recovery phrase purely in your browser (never sent to
-                our server) so you can restore your safe even if all your devices are lost.
+                Creates a 12-word recovery phrase in your browser. It never leaves your device, and
+                lets you restore your safe if you lose all your devices.
               </p>
 
               {recoveryCard ? (
                 <div className="space-y-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-emerald-200">
-                      Recovery Phrase Active ✓
+                      Recovery phrase active
                     </span>
                     <button
                       type="button"
@@ -736,7 +733,7 @@ export function DevicesModal({
                       ) : (
                         <Copy className="h-3 w-3" />
                       )}
-                      {copiedPhrase ? "Copied" : "Copy 12 Words"}
+                      {copiedPhrase ? "Copied" : "Copy 12 words"}
                     </button>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
@@ -762,7 +759,7 @@ export function DevicesModal({
                       className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-300"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Download Recovery Card (.txt)
+                      Download recovery card (.txt)
                     </button>
                     <a
                       href={recoveryCard.explorerUrl}
@@ -790,7 +787,7 @@ export function DevicesModal({
                   ) : (
                     <>
                       <KeyRound className="h-4 w-4" />
-                      Generate 12-Word Recovery Card
+                      Generate 12-word recovery card
                     </>
                   )}
                 </button>

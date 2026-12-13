@@ -75,7 +75,7 @@ export function AccountModal({
   const claimMutation = useMutation({
     mutationFn: async () => {
       if (!activeAddress || !signer) {
-        throw new Error("Connect a Touch ID Passkey or Demo Pocket wallet first.");
+        throw new Error("Connect a Touch ID Passkey account first.");
       }
       return claimVerifiedHandle({
         walletAddress: activeAddress,
@@ -126,9 +126,7 @@ export function AccountModal({
             <h1 id={titleId} className="text-sm font-semibold text-slate-100">
               Verified Identity &amp; Profile
             </h1>
-            <p className="text-[11px] text-slate-400">
-              Prove key ownership — zero passwords, zero government IDs
-            </p>
+            <p className="text-[11px] text-slate-400">Prove key ownership</p>
           </div>
         </div>
         <button
@@ -241,7 +239,7 @@ export function AccountModal({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com — keeps your download library recoverable"
+                placeholder="you@example.com (keeps your download library recoverable)"
                 className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500"
               />
             </div>
@@ -268,7 +266,7 @@ export function AccountModal({
           </button>
           {!activeAddress && (
             <p className="text-center text-[11px] text-slate-500">
-              Connect a Touch ID Passkey or Demo Pocket wallet first to sign your handle.
+              Connect a Touch ID Passkey account first to sign your handle.
             </p>
           )}
         </form>
