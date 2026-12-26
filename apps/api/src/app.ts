@@ -624,10 +624,12 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     // 1. Check Unlock-Once Entitlement Token (or persisted DB entitlement via X-Payer-Address)
+    const payerHeader = c.req.header(X402_HEADERS.payerAddress);
     const entitlementHeader = c.req.header(X402_HEADERS.entitlementToken);
     if (item.accessMode === "unlock_once" && entitlementHeader) {
       const verified = verifyEntitlementToken(entitlementHeader);
-      if (verified && verified.itemSlug === item.slug) {
+      const payerMatches = !payerHeader || verified?.buyerAddress === payerHeader;
+      if (verified && verified.itemSlug === item.slug && payerMatches) {
         const record = await store.getEntitlement(item.slug, verified.buyerAddress);
         if (record) {
           const etag = `"ink402-${record.autographId}"`;
@@ -663,7 +665,6 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     // Also honor persisted DB entitlement by X-Payer-Address (so buyers keep access even across devices)
-    const payerHeader = c.req.header(X402_HEADERS.payerAddress);
     if (item.accessMode === "unlock_once" && payerHeader) {
       const record = await store.getEntitlement(item.slug, payerHeader);
       if (record) {

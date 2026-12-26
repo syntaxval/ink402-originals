@@ -18,6 +18,8 @@ import type { AutographRecord, EntitlementRecord } from "./x402.js";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const UPLOADS_DIR = join(__dirname, "../../../.data/uploads");
 
+export const DEMO_SEED_STATE_ROLE = "demo_catalog_seed_state";
+
 export interface SystemAccountRecord {
   role: string;
   publicKey: string;
@@ -293,9 +295,16 @@ export class MemoryStore implements Ink402Store {
 /** Real PostgreSQL store backed by Drizzle ORM + local disk storage for binary masters. */
 export class PostgresStore implements Ink402Store {
   private readonly db: Ink402Db;
+  private readonly sqlClient: ReturnType<typeof createDbClient>["sql"];
 
   constructor(connectionString?: string) {
-    this.db = createDbClient(connectionString).db;
+    const client = createDbClient(connectionString);
+    this.db = client.db;
+    this.sqlClient = client.sql;
+  }
+
+  async close(): Promise<void> {
+    await this.sqlClient.end();
   }
 
   private rowToCatalogItem(row: typeof items.$inferSelect): SeededCatalogItem {
@@ -341,7 +350,18 @@ export class PostgresStore implements Ink402Store {
     await this.db.execute(
       sql`ALTER TABLE items ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false`,
     );
+    const seedState = await this.getSystemAccount(DEMO_SEED_STATE_ROLE);
+    if (seedState?.publicKey === "cleared") {
+      return;
+    }
+    await this.seedDemoCatalog();
+  }
+
+  async seedDemoCatalog(): Promise<{ inserted: string[]; existing: string[] }> {
     mkdirSync(UPLOADS_DIR, { recursive: true });
+    const inserted: string[] = [];
+    const existingSlugs: string[] = [];
+
     for (const item of DEMO_CATALOG) {
       const existing = await this.db
         .select({ slug: items.slug })
@@ -349,7 +369,10 @@ export class PostgresStore implements Ink402Store {
         .where(eq(items.slug, item.slug))
         .limit(1);
 
-      if (existing.length > 0) continue;
+      if (existing.length > 0) {
+        existingSlugs.push(item.slug);
+        continue;
+      }
 
       let storagePath: string | null = null;
       if (item.binaryMaster) {
@@ -374,7 +397,17 @@ export class PostgresStore implements Ink402Store {
         contentText: item.binaryMaster ? null : item.fullContent,
         storagePath,
       });
+      inserted.push(item.slug);
     }
+
+    await this.saveSystemAccount({
+      role: DEMO_SEED_STATE_ROLE,
+      publicKey: "seeded",
+      secretKey: "n/a",
+      creationTxHash: null,
+    });
+
+    return { inserted, existing: existingSlugs };
   }
 
   async getSystemAccount(role: string) {

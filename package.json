@@ -17,7 +17,9 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "lint": "biome check .",
-    "lint:fix": "biome check --write ."
+    "lint:fix": "biome check --write .",
+    "wipe": "pnpm --filter @ink402/api wipe",
+    "seed:demo": "pnpm --filter @ink402/api seed:demo"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
