@@ -1,0 +1,18 @@
+<svg viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>ink402</title>
+  <defs>
+    <linearGradient id="ink402-fav-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="40%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="52" fill="#020617" />
+  <g fill="url(#ink402-fav-grad)" transform="translate(120 120) scale(1.24 1.07) translate(-112 -117.6)">
+    <path d="M 74 92 C 62 93 54 85 55 74 C 56 66 61 61 67 59 C 70 57 71 52 75 51 C 79 50 82 54 83 58 C 85 61 89 61 93 59 C 97 57 100 61 98 66 C 95 72 91 74 91 80 C 91 87 84 92 74 92 Z" />
+    <circle cx="52" cy="54" r="6" />
+    <circle cx="64" cy="41" r="3.8" />
+    <path d="M 64 114 Q 64 107 71 106.5 Q 80 105.5 88 102 L 88 149 L 131 82 Q 134 77 140 77 L 152 77 Q 157 77 154.5 82 L 113 151 L 130 151 Q 132 151 132 153 L 132 172 Q 132 174 130 174 L 88 174 L 88 192 Q 88 198 82 198 L 70 198 Q 64 198 64 192 Z" />
+    <path d="M 163 87 L 163 151 L 171 151 Q 176 151 176 156 L 176 169 Q 176 174 171 174 L 163 174 L 163 192 Q 163 198 157 198 L 145 198 Q 139 198 139 192 L 139 127 Z" />
+  </g>
+</svg>

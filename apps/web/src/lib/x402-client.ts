@@ -224,7 +224,7 @@ export async function placeEnglishBid(params: {
     );
     submitBody = { bidderAddress, signedTransactionXdr };
   } else {
-    throw new Error("Switch to Passkey or Demo Wallet to place Soroban English Auction bids");
+    throw new Error("Switch to Touch ID Passkey to place Soroban English Auction bids");
   }
 
   const subRes = await fetch(`/api/auctions/${encodeURIComponent(params.slug)}/bid/submit`, {

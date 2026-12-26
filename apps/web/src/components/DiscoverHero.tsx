@@ -1,5 +1,6 @@
-import { Fingerprint, Heart, PenTool, Search, ShieldCheck, X } from "lucide-react";
+import { Fingerprint, PenTool, Search, X } from "lucide-react";
 import type { ActiveWalletSummary, CategoryFilter } from "../lib/format.js";
+import { Ink402Logo } from "./Ink402Logo.js";
 
 const CATEGORIES: ReadonlyArray<{ id: CategoryFilter; label: string }> = [
   { id: "all", label: "All" },
@@ -18,6 +19,7 @@ export interface DiscoverHeroProps {
   isProvisioningWallet: boolean;
   categoryFilter: CategoryFilter;
   categoryCounts: Record<CategoryFilter, number>;
+  isCatalogLoading?: boolean;
   searchQuery: string;
   onGetStarted: () => void;
   onOpenPublish: () => void;
@@ -30,6 +32,7 @@ export function DiscoverHero({
   isProvisioningWallet,
   categoryFilter,
   categoryCounts,
+  isCatalogLoading = false,
   searchQuery,
   onGetStarted,
   onOpenPublish,
@@ -38,38 +41,33 @@ export function DiscoverHero({
 }: DiscoverHeroProps) {
   return (
     <div className="space-y-5">
-      {/* Compact Editorial Hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-800/80 bg-gradient-to-br from-slate-900/90 via-slate-950 to-slate-950 px-6 py-6 sm:px-8 sm:py-7">
+      {/* Gallery Watermark Hero (Direction C) */}
+      <section className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-950 px-6 py-7 sm:px-8">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-amber-400/10 blur-3xl"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/50 to-transparent"
         />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-6 -top-8 h-56 w-56 opacity-[0.07]"
+        >
+          <Ink402Logo className="h-full w-full" />
+        </div>
         <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-2xl space-y-2.5">
+          <div className="max-w-xl space-y-2.5">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-widest text-amber-400/90">
+              Tap in. Own it.
+            </p>
             <h2 className="text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
-              Unlock original work in one tap.
+              Direct drops from independent creators.
             </h2>
             <p className="text-sm leading-relaxed text-slate-400">
-              No subscriptions, no logins, no waiting. Pay creators directly — every download is
-              invisibly autographed to you.
+              Unlock photos, videos, audio, writing, and APIs with one biometric tap. Creators keep
+              98% of every sale and 100% of tips.
             </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/80 px-3 py-1 text-slate-300">
-                <Fingerprint className="h-3.5 w-3.5 text-amber-400" />
-                1-tap Touch ID unlock
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/80 px-3 py-1 text-slate-300">
-                <Heart className="h-3.5 w-3.5 text-rose-400" />
-                98% to creators · 0% fee on tips
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/80 px-3 py-1 text-slate-300">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                Download &amp; keep forever
-              </span>
-            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 flex-col items-start gap-2 lg:items-end">
             {!activeWalletSummary ? (
               <button
                 type="button"
@@ -78,7 +76,7 @@ export function DiscoverHero({
                 className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-amber-400/10 transition hover:bg-amber-300 disabled:opacity-60"
               >
                 <Fingerprint className="h-4 w-4" />
-                {isProvisioningWallet ? "Setting up your safe…" : "Get Started Free ($500 Sandbox)"}
+                {isProvisioningWallet ? "Setting up your safe…" : "Get started with Touch ID"}
               </button>
             ) : (
               <button
@@ -90,6 +88,9 @@ export function DiscoverHero({
                 Publish your work
               </button>
             )}
+            <span className="text-[11px] text-slate-500">
+              Touch ID, Ledger, and AI Agent accounts
+            </span>
           </div>
         </div>
       </section>
@@ -123,17 +124,19 @@ export function DiscoverHero({
                 }`}
               >
                 <span>{cat.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
-                    isActive
-                      ? "bg-slate-950/15 text-slate-900"
-                      : isLibrary && count > 0
-                        ? "text-emerald-300"
-                        : "text-slate-500"
-                  }`}
-                >
-                  {count}
-                </span>
+                {!isCatalogLoading && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
+                      isActive
+                        ? "bg-slate-950/15 text-slate-900"
+                        : isLibrary && count > 0
+                          ? "text-emerald-300"
+                          : "text-slate-500"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
               </button>
             );
           })}

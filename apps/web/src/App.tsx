@@ -1,4 +1,4 @@
-import type { CatalogItemPreview, DemoAccountResponse } from "@ink402/shared";
+import type { CatalogItemPreview } from "@ink402/shared";
 import {
   checkPasskeySupport,
   isWebHidSupported,
@@ -8,11 +8,12 @@ import {
   SessionKeySigner,
   subscribeLedgerHidEvents,
 } from "@ink402/signers";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PenTool, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountModal } from "./components/AccountModal.js";
 import { CatalogCard } from "./components/CatalogCard.js";
+import { CatalogSkeletonGrid } from "./components/CatalogSkeletonGrid.js";
 import { CreatorStudio } from "./components/CreatorStudio.js";
 import { SafeCreationProgress } from "./components/DelightProgress.js";
 import { DevInspectorDrawer } from "./components/DevInspectorDrawer.js";
@@ -23,6 +24,7 @@ import { MediaLightboxModal } from "./components/MediaLightboxModal.js";
 import { Navbar } from "./components/Navbar.js";
 import { PairDevicePage } from "./components/PairDevicePage.js";
 import { RecoverWalletModal } from "./components/RecoverWalletModal.js";
+import { type ToastItem, type ToastVariant, ToastViewport } from "./components/ToastViewport.js";
 import {
   type ActiveWalletSummary,
   type CategoryFilter,
@@ -30,6 +32,14 @@ import {
   type StudioSection,
   type WalletMode,
 } from "./lib/format.js";
+import { usePersistedState } from "./lib/use-persisted-state.js";
+import {
+  hydrateWalletState,
+  type PersistedLedgerMeta,
+  persistLedgerMeta,
+  persistWalletMode,
+  STORAGE_KEYS,
+} from "./lib/wallet-storage.js";
 import {
   type ActivatedAgentSession,
   type AgentBudgetPolicy,
@@ -47,7 +57,6 @@ import {
   type LedgerAccountStatus,
   type PasskeyWalletState,
   placeEnglishBid,
-  provisionDemoAccount,
   provisionPasskeyWallet,
   type SafeCreationStage,
   settleEnglishAuctionApi,
@@ -56,35 +65,96 @@ import {
   unlockItemWithX402,
 } from "./lib/x402-client.js";
 
+const VALID_TABS = new Set(["discover", "studio"]);
+const VALID_STUDIO_SECTIONS = new Set(["manage", "publish", "verify"]);
+const VALID_CATEGORIES = new Set([
+  "all",
+  "owned",
+  "photo",
+  "video",
+  "audio",
+  "writing",
+  "api",
+  "auction",
+]);
+
+function isActiveTab(value: string): value is "discover" | "studio" {
+  return VALID_TABS.has(value);
+}
+
+function isStudioSection(value: string): value is StudioSection {
+  return VALID_STUDIO_SECTIONS.has(value);
+}
+
+function isCategoryFilter(value: string): value is CategoryFilter {
+  return VALID_CATEGORIES.has(value);
+}
+
 export function App() {
   const queryClient = useQueryClient();
 
-  // Wallet & signer state
-  const [demoAccount, setDemoAccount] = useState<DemoAccountResponse | null>(null);
-  const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletState | null>(null);
-  const [passkeySupported, setPasskeySupported] = useState(false);
+  // Synchronously hydrate persisted account state so frame 0 already has the
+  // active account, accent color, and address without any primary-button flash.
+  const [initialWalletState] = useState(hydrateWalletState);
+
+  // Account & signer state
+  const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletState | null>(
+    initialWalletState.passkeyWallet,
+  );
+  const [passkeySupported, setPasskeySupported] = useState(
+    () => typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined",
+  );
   const [viewerTarget, setViewerTarget] = useState<{
     item: CatalogItemPreview;
     unlocked: UnlockResult;
   } | null>(null);
+  const [ledgerMeta, setLedgerMeta] = useState<PersistedLedgerMeta | null>(
+    initialWalletState.ledgerMeta,
+  );
   const [ledgerSigner, setLedgerSigner] = useState<LedgerWebHidSigner | null>(null);
   const [ledgerStatus, setLedgerStatus] = useState<LedgerAccountStatus | null>(null);
   const [ledgerHwStatus, setLedgerHwStatus] = useState<LedgerHardwareStatus>(() =>
     isWebHidSupported() ? "disconnected" : "unsupported",
   );
-  const [ledgerProductName, setLedgerProductName] = useState<string | null>(null);
+  const [ledgerProductName, setLedgerProductName] = useState<string | null>(
+    initialWalletState.ledgerMeta?.productName ?? null,
+  );
   const [isProbingLedger, setIsProbingLedger] = useState(false);
   const ledgerProbeInFlight = useRef(false);
-  const [agentSession, setAgentSession] = useState<ActivatedAgentSession | null>(null);
-  const [agentPolicy, setAgentPolicy] = useState<AgentBudgetPolicy | null>(null);
-  const [activeWalletMode, setActiveWalletMode] = useState<WalletMode>("demo");
+  const [agentSession, setAgentSession] = useState<ActivatedAgentSession | null>(
+    initialWalletState.agentSession,
+  );
+  const [agentPolicy, setAgentPolicy] = useState<AgentBudgetPolicy | null>(
+    initialWalletState.agentSession?.policy ?? null,
+  );
+  const [activeWalletMode, setActiveWalletMode] = useState<WalletMode>(
+    initialWalletState.activeWalletMode,
+  );
   const [budgetTotalCap, setBudgetTotalCap] = useState("5.00");
   const [budgetPerTxCap, setBudgetPerTxCap] = useState("0.60");
-  const [balanceUsdc, setBalanceUsdc] = useState<string>("0.00");
 
-  // Navigation, drawers & discovery state
-  const [activeTab, setActiveTab] = useState<"discover" | "studio">("discover");
-  const [studioSection, setStudioSection] = useState<StudioSection>("manage");
+  const selectWalletMode = useCallback((mode: WalletMode) => {
+    setActiveWalletMode(mode);
+    persistWalletMode(mode);
+  }, []);
+
+  // Refs to read latest accounts inside stable callbacks without re-triggering hardware probes
+  const passkeyWalletRef = useRef(passkeyWallet);
+  passkeyWalletRef.current = passkeyWallet;
+  const agentSessionRef = useRef(agentSession);
+  agentSessionRef.current = agentSession;
+
+  // Navigation, drawers & discovery state (persisted synchronously across reloads)
+  const [activeTab, setActiveTab] = usePersistedState<"discover" | "studio">(
+    STORAGE_KEYS.activeTab,
+    "discover",
+    isActiveTab,
+  );
+  const [studioSection, setStudioSection] = usePersistedState<StudioSection>(
+    STORAGE_KEYS.studioSection,
+    "manage",
+    isStudioSection,
+  );
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [showLedgerConsole, setShowLedgerConsole] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
@@ -95,12 +165,50 @@ export function App() {
     return params.get("pair");
   });
   const [devMode, setDevMode] = useState(false);
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [categoryFilter, setCategoryFilter] = usePersistedState<CategoryFilter>(
+    STORAGE_KEYS.categoryFilter,
+    "all",
+    isCategoryFilter,
+  );
   const [searchQuery, setSearchQuery] = useState("");
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback((message: string, variant: ToastVariant = "info") => {
+    const trimmed = message.trim();
+    if (!trimmed) return;
+    setToasts((prev) => {
+      // Deduplicate identical active toasts so repeated clicks don't spam the stack
+      const existing = prev.find((t) => t.variant === variant && t.message === trimmed);
+      if (existing) return prev;
+      const next: ToastItem = {
+        id: crypto.randomUUID(),
+        message: trimmed,
+        variant,
+        durationMs: variant === "error" ? null : 5000,
+      };
+      return [...prev.slice(-3), next];
+    });
+  }, []);
+
+  const setErrorBanner = useCallback(
+    (message: string | null) => {
+      if (message === null) {
+        setToasts((prev) => prev.filter((t) => t.variant !== "error"));
+      } else {
+        pushToast(message, "error");
+      }
+    },
+    [pushToast],
+  );
 
   // Storefront entitlements, unlocked media, auctions, tips & dev traces
-  const [entitlements, setEntitlements] = useState<Record<string, string>>({});
+  const [entitlements, setEntitlements] = useState<Record<string, string>>(
+    initialWalletState.entitlements,
+  );
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
   const [unlockingSlug, setUnlockingSlug] = useState<string | null>(null);
   const [unlockStage, setUnlockStage] = useState<UnlockStage | null>(null);
@@ -123,34 +231,32 @@ export function App() {
       }
       if (result.status === "ready" && result.signer) {
         setLedgerSigner(result.signer);
+        const meta: PersistedLedgerMeta = {
+          address: result.signer.address,
+          productName: result.productName ?? null,
+        };
+        setLedgerMeta(meta);
+        persistLedgerMeta(meta);
         const status = await fetchLedgerStatus(result.signer.address);
         setLedgerStatus(status);
-        setActiveWalletMode((mode) => {
-          if (mode === "ledger") {
-            setBalanceUsdc(status.balanceUsdc);
-          }
-          return mode;
-        });
+        queryClient.setQueryData(
+          ["wallet-balance", "ledger", result.signer.address],
+          status.balanceUsdc,
+        );
       } else {
         setLedgerSigner(null);
         setActiveWalletMode((mode) => {
           if (mode !== "ledger") return mode;
-          if (passkeyWallet) {
-            void fetchDemoBalance(passkeyWallet.contractId).then((bal) => setBalanceUsdc(bal));
-            return "passkey";
-          }
-          if (demoAccount) {
-            void fetchDemoBalance(demoAccount.address).then((bal) => setBalanceUsdc(bal));
-            return "demo";
-          }
-          return "demo";
+          if (passkeyWalletRef.current) return "passkey";
+          if (agentSessionRef.current) return "agent";
+          return "passkey";
         });
       }
     } finally {
       ledgerProbeInFlight.current = false;
       setIsProbingLedger(false);
     }
-  }, [passkeyWallet, demoAccount]);
+  }, [queryClient]);
 
   useEffect(() => {
     void probeLedgerHardware();
@@ -166,15 +272,13 @@ export function App() {
   }, [walletMenuOpen, showLedgerConsole, probeLedgerHardware]);
 
   const activeAddress =
-    activeWalletMode === "ledger" && ledgerSigner
-      ? ledgerSigner.address
+    activeWalletMode === "ledger" && (ledgerSigner?.address ?? ledgerMeta?.address)
+      ? (ledgerSigner?.address ?? ledgerMeta?.address ?? null)
       : activeWalletMode === "agent" && agentSession
         ? agentSession.agentAddress
         : activeWalletMode === "passkey" && passkeyWallet
           ? passkeyWallet.contractId
-          : activeWalletMode === "demo" && demoAccount
-            ? demoAccount.address
-            : (passkeyWallet?.contractId ?? demoAccount?.address ?? null);
+          : (passkeyWallet?.contractId ?? agentSession?.agentAddress ?? null);
 
   const signer = useMemo<SessionKeySigner | PasskeySigner | LedgerWebHidSigner | null>(() => {
     if (activeWalletMode === "ledger" && ledgerSigner) {
@@ -183,99 +287,59 @@ export function App() {
     if (activeWalletMode === "agent" && agentSession) {
       return new SessionKeySigner(agentSession.agentSecretKey);
     }
-    if (passkeyWallet && activeWalletMode === "passkey") {
-      return new PasskeySigner(passkeyWallet.contractId, passkeyWallet.credentialId);
-    }
-    if (demoAccount) {
-      return new SessionKeySigner(demoAccount.secretKey);
-    }
     if (passkeyWallet) {
       return new PasskeySigner(passkeyWallet.contractId, passkeyWallet.credentialId);
     }
     return null;
-  }, [activeWalletMode, ledgerSigner, agentSession, passkeyWallet, demoAccount]);
+  }, [activeWalletMode, ledgerSigner, agentSession, passkeyWallet]);
 
   const activeSignerMode =
     activeWalletMode === "ledger" && ledgerSigner
       ? ("ledger-clear" as const)
       : activeWalletMode === "agent" && agentSession
         ? ("agent-vault" as const)
-        : activeWalletMode === "passkey" && passkeyWallet
-          ? ("passkey" as const)
-          : ("demo" as const);
+        : ("passkey" as const);
 
-  // Auto-restore persisted wallet & entitlement tokens from localStorage on page reload
+  // Refine passkey platform-authenticator capability & refresh saved agent policy in background
   useEffect(() => {
     void checkPasskeySupport().then((caps) => setPasskeySupported(caps.supported));
-
-    const savedTokens = localStorage.getItem("ink402_entitlements");
-    if (savedTokens) {
-      try {
-        setEntitlements(JSON.parse(savedTokens) as Record<string, string>);
-      } catch {
-        localStorage.removeItem("ink402_entitlements");
-      }
+    if (initialWalletState.agentSession) {
+      void fetchAgentBudget(initialWalletState.agentSession.agentAddress).then((pol) => {
+        if (pol) setAgentPolicy(pol);
+      });
     }
+  }, [initialWalletState.agentSession]);
 
-    const savedPasskey = localStorage.getItem("ink402_passkey_wallet");
-    let hasSavedPasskey = false;
-    if (savedPasskey) {
-      try {
-        const parsed = JSON.parse(savedPasskey) as PasskeyWalletState;
-        if (parsed.contractId && parsed.credentialId) {
-          hasSavedPasskey = true;
-          setPasskeyWallet(parsed);
-          setActiveWalletMode("passkey");
-          setBalanceUsdc(parsed.balanceUsdc);
-          void fetchDemoBalance(parsed.contractId)
-            .then((bal) => setBalanceUsdc(bal))
-            .catch(() => {});
+  // Live wallet balance — never displays stale localStorage balances before the live fetch completes
+  const walletBalanceQuery = useQuery({
+    queryKey: ["wallet-balance", activeWalletMode, activeAddress],
+    enabled: Boolean(activeAddress),
+    staleTime: 10_000,
+    queryFn: async (): Promise<string> => {
+      if (!activeAddress) throw new Error("No active wallet");
+      if (activeWalletMode === "agent") {
+        const policy = await fetchAgentBudget(activeAddress);
+        if (policy) {
+          setAgentPolicy(policy);
+          return policy.remainingUsdc;
         }
-      } catch {
-        localStorage.removeItem("ink402_passkey_wallet");
+        return "0.00";
       }
-    }
+      if (activeWalletMode === "ledger") {
+        const status = await fetchLedgerStatus(activeAddress);
+        setLedgerStatus(status);
+        return status.balanceUsdc;
+      }
+      return fetchDemoBalance(activeAddress);
+    },
+  });
 
-    const savedAgent = localStorage.getItem("ink402_agent_session");
-    if (savedAgent) {
-      try {
-        const parsed = JSON.parse(savedAgent) as ActivatedAgentSession;
-        if (parsed.agentAddress && parsed.agentSecretKey) {
-          setAgentSession(parsed);
-          setAgentPolicy(parsed.policy);
-          void fetchAgentBudget(parsed.agentAddress).then((pol) => {
-            if (pol) setAgentPolicy(pol);
-          });
-        }
-      } catch {
-        localStorage.removeItem("ink402_agent_session");
-      }
-    }
-
-    const saved = localStorage.getItem("ink402_demo_wallet");
-    if (!saved) return;
-    try {
-      const parsed = JSON.parse(saved) as DemoAccountResponse;
-      if (parsed.address && parsed.secretKey) {
-        setDemoAccount(parsed);
-        if (!hasSavedPasskey) {
-          setActiveWalletMode("demo");
-          setBalanceUsdc(parsed.balanceUsdc);
-          void fetchDemoBalance(parsed.address)
-            .then((bal) => setBalanceUsdc(bal))
-            .catch(() => {
-              // If Testnet reset, user can click Connect again
-            });
-        }
-      }
-    } catch {
-      localStorage.removeItem("ink402_demo_wallet");
-    }
-  }, []);
+  const liveBalanceUsdc = walletBalanceQuery.data ?? null;
 
   const catalogQuery = useQuery({
     queryKey: ["catalog", activeAddress],
     queryFn: () => fetchCatalog(activeAddress ?? undefined),
+    placeholderData: keepPreviousData,
   });
 
   const splitterQuery = useQuery({
@@ -369,8 +433,14 @@ export function App() {
       setLedgerStatus(status);
       setLedgerHwStatus("ready");
       setLedgerProductName(connected.productName);
-      setActiveWalletMode("ledger");
-      setBalanceUsdc(status.balanceUsdc);
+      const meta: PersistedLedgerMeta = {
+        address: connected.address,
+        productName: connected.productName,
+      };
+      setLedgerMeta(meta);
+      persistLedgerMeta(meta);
+      selectWalletMode("ledger");
+      queryClient.setQueryData(["wallet-balance", "ledger", connected.address], status.balanceUsdc);
       setTraces((prev) => [
         {
           id: crypto.randomUUID(),
@@ -395,7 +465,12 @@ export function App() {
     onSuccess: ({ res, status }) => {
       setErrorBanner(null);
       setLedgerStatus(status);
-      setBalanceUsdc(status.balanceUsdc);
+      if (ledgerSigner) {
+        queryClient.setQueryData(
+          ["wallet-balance", "ledger", ledgerSigner.address],
+          status.balanceUsdc,
+        );
+      }
       setTraces((prev) => [
         {
           id: crypto.randomUUID(),
@@ -428,9 +503,12 @@ export function App() {
       setLedgerStatus(status);
       setAgentSession(activated);
       setAgentPolicy(activated.policy);
-      setActiveWalletMode("agent");
-      setBalanceUsdc(activated.policy.remainingUsdc);
-      localStorage.setItem("ink402_agent_session", JSON.stringify(activated));
+      selectWalletMode("agent");
+      queryClient.setQueryData(
+        ["wallet-balance", "agent", activated.agentAddress],
+        activated.policy.remainingUsdc,
+      );
+      localStorage.setItem(STORAGE_KEYS.agentSession, JSON.stringify(activated));
       setTraces((prev) => [
         {
           id: crypto.randomUUID(),
@@ -457,9 +535,12 @@ export function App() {
     onSuccess: (wallet) => {
       setErrorBanner(null);
       setPasskeyWallet(wallet);
-      setActiveWalletMode("passkey");
-      setBalanceUsdc(wallet.balanceUsdc);
-      localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
+      selectWalletMode("passkey");
+      queryClient.setQueryData(
+        ["wallet-balance", "passkey", wallet.contractId],
+        wallet.balanceUsdc,
+      );
+      localStorage.setItem(STORAGE_KEYS.passkeyWallet, JSON.stringify(wallet));
       setTraces((prev) => [
         {
           id: crypto.randomUUID(),
@@ -475,36 +556,10 @@ export function App() {
     onError: (err) => setErrorBanner(err.message),
   });
 
-  const startDemoMutation = useMutation({
-    mutationFn: (fresh: boolean) => provisionDemoAccount(fresh),
-    onSuccess: (account) => {
-      setErrorBanner(null);
-      setDemoAccount(account);
-      setActiveWalletMode("demo");
-      setBalanceUsdc(account.balanceUsdc);
-      localStorage.setItem("ink402_demo_wallet", JSON.stringify(account));
-      setTraces((prev) => [
-        {
-          id: crypto.randomUUID(),
-          timestamp: new Date().toLocaleTimeString(),
-          step: "POST /api/demo/account",
-          status: 201,
-          summary:
-            account.fundedBy === "friendbot_plus_treasury"
-              ? `Connected 0-XLM Sponsored-Reserve Testnet wallet ${account.address.slice(0, 8)}… (${account.balanceUsdc} USDC)`
-              : `Provisioned Testnet wallet ${account.address.slice(0, 8)}… with ${account.balanceUsdc} USDC`,
-          explorerUrl: account.creationExplorerUrl,
-        },
-        ...prev,
-      ]);
-    },
-    onError: (err) => setErrorBanner(err.message),
-  });
-
   const unlockMutation = useMutation({
     mutationFn: async (item: CatalogItemPreview) => {
       if (!signer || !activeAddress) {
-        throw new Error("Connect a Passkey or Demo Testnet wallet first.");
+        throw new Error("Connect a Touch ID, Ledger, or AI Agent account first.");
       }
       setUnlockingSlug(item.slug);
       setUnlockStage("preparing");
@@ -514,13 +569,15 @@ export function App() {
           slug: item.slug,
           signer,
           signerMode: activeSignerMode,
-          existingEntitlementToken: entitlements[item.slug],
+          existingEntitlementToken: item.unlocked ? entitlements[item.slug] : undefined,
           knownOwned: item.unlocked,
           tipUsdc: selectedTip,
           onStage: (stage) => setUnlockStage(stage),
           onTrace: (entry) => setTraces((prev) => [entry, ...prev]),
         });
-        let latestBalance = balanceUsdc;
+        let latestBalance = liveBalanceUsdc;
+        const balanceMode = activeWalletMode;
+        const balanceAddress = activeAddress;
         if (activeSignerMode === "agent-vault" && agentSession) {
           const updatedPolicy = await fetchAgentBudget(agentSession.agentAddress);
           if (updatedPolicy) {
@@ -534,20 +591,22 @@ export function App() {
             setLedgerStatus(st);
           }
         }
-        return { slug: item.slug, result, latestBalance };
+        return { slug: item.slug, result, latestBalance, balanceMode, balanceAddress };
       } finally {
         setUnlockingSlug(null);
         setUnlockStage(null);
       }
     },
-    onSuccess: ({ slug, result, latestBalance }) => {
+    onSuccess: ({ slug, result, latestBalance, balanceMode, balanceAddress }) => {
       setErrorBanner(null);
-      setBalanceUsdc(latestBalance);
+      if (latestBalance !== null) {
+        queryClient.setQueryData(["wallet-balance", balanceMode, balanceAddress], latestBalance);
+      }
       setUnlockedMap((prev) => ({ ...prev, [slug]: result }));
       if (result.entitlementToken) {
         setEntitlements((prev) => {
           const next = { ...prev, [slug]: result.entitlementToken as string };
-          localStorage.setItem("ink402_entitlements", JSON.stringify(next));
+          localStorage.setItem(STORAGE_KEYS.entitlements, JSON.stringify(next));
           return next;
         });
       }
@@ -561,20 +620,33 @@ export function App() {
   const bidMutation = useMutation({
     mutationFn: async ({ slug, amountUsdc }: { slug: string; amountUsdc: string }) => {
       if (!signer || signer instanceof LedgerWebHidSigner) {
-        throw new Error("Connect a Passkey or Demo Wallet to place Soroban English Auction bids.");
+        throw new Error(
+          "Connect a Touch ID Passkey account to place Soroban English Auction bids.",
+        );
       }
       setBiddingSlug(slug);
       try {
         const res = await placeEnglishBid({ slug, signer, amountUsdc });
-        const latestBalance = activeAddress ? await fetchDemoBalance(activeAddress) : balanceUsdc;
-        return { slug, amountUsdc, res, latestBalance };
+        const latestBalance = activeAddress
+          ? await fetchDemoBalance(activeAddress)
+          : liveBalanceUsdc;
+        return {
+          slug,
+          amountUsdc,
+          res,
+          latestBalance,
+          balanceMode: activeWalletMode,
+          balanceAddress: activeAddress,
+        };
       } finally {
         setBiddingSlug(null);
       }
     },
-    onSuccess: ({ slug, amountUsdc, res, latestBalance }) => {
+    onSuccess: ({ slug, amountUsdc, res, latestBalance, balanceMode, balanceAddress }) => {
       setErrorBanner(null);
-      setBalanceUsdc(latestBalance);
+      if (latestBalance !== null && balanceAddress) {
+        queryClient.setQueryData(["wallet-balance", balanceMode, balanceAddress], latestBalance);
+      }
       if (res.auction) {
         setAuctionMap((prev) => ({ ...prev, [slug]: res.auction as EnglishAuctionState }));
       }
@@ -691,15 +763,16 @@ export function App() {
       return {
         label: "Touch ID",
         shortAddress: `${passkeyWallet.contractId.slice(0, 5)}…${passkeyWallet.contractId.slice(-4)}`,
-        balance: balanceUsdc,
+        balance: liveBalanceUsdc,
         accent: "amber",
       };
     }
-    if (activeWalletMode === "ledger" && ledgerSigner) {
+    if (activeWalletMode === "ledger" && (ledgerSigner || ledgerMeta)) {
+      const addr = ledgerSigner?.address ?? ledgerMeta?.address ?? "";
       return {
         label: "Ledger",
-        shortAddress: `${ledgerSigner.address.slice(0, 5)}…${ledgerSigner.address.slice(-4)}`,
-        balance: ledgerStatus?.balanceUsdc ?? balanceUsdc,
+        shortAddress: `${addr.slice(0, 5)}…${addr.slice(-4)}`,
+        balance: liveBalanceUsdc,
         accent: "sky",
       };
     }
@@ -707,29 +780,12 @@ export function App() {
       return {
         label: "AI Agent",
         shortAddress: `${agentSession.agentAddress.slice(0, 5)}…${agentSession.agentAddress.slice(-4)}`,
-        balance: agentPolicy?.remainingUsdc ?? balanceUsdc,
+        balance: liveBalanceUsdc,
         accent: "violet",
       };
     }
-    if (demoAccount) {
-      return {
-        label: "Demo Pocket",
-        shortAddress: `${demoAccount.address.slice(0, 5)}…${demoAccount.address.slice(-4)}`,
-        balance: balanceUsdc,
-        accent: "emerald",
-      };
-    }
     return null;
-  }, [
-    activeWalletMode,
-    passkeyWallet,
-    ledgerSigner,
-    ledgerStatus,
-    agentSession,
-    agentPolicy,
-    demoAccount,
-    balanceUsdc,
-  ]);
+  }, [activeWalletMode, passkeyWallet, ledgerSigner, ledgerMeta, agentSession, liveBalanceUsdc]);
 
   if (pairCode) {
     return (
@@ -737,8 +793,11 @@ export function App() {
         code={pairCode}
         onPairedComplete={(wallet) => {
           setPasskeyWallet(wallet);
-          setActiveWalletMode("passkey");
-          setBalanceUsdc(wallet.balanceUsdc);
+          selectWalletMode("passkey");
+          queryClient.setQueryData(
+            ["wallet-balance", "passkey", wallet.contractId],
+            wallet.balanceUsdc,
+          );
           setPairCode(null);
           window.history.replaceState({}, "", "/");
         }}
@@ -764,23 +823,14 @@ export function App() {
         isProvisioningPasskey={startPasskeyMutation.isPending}
         onSelectPasskey={() => {
           if (passkeyWallet) {
-            setActiveWalletMode("passkey");
-            void fetchDemoBalance(passkeyWallet.contractId).then((bal) => setBalanceUsdc(bal));
+            selectWalletMode("passkey");
+            void queryClient.invalidateQueries({
+              queryKey: ["wallet-balance", "passkey", passkeyWallet.contractId],
+            });
           } else {
             startPasskeyMutation.mutate();
           }
         }}
-        demoAccount={demoAccount}
-        isProvisioningDemo={startDemoMutation.isPending}
-        onSelectDemo={() => {
-          if (demoAccount) {
-            setActiveWalletMode("demo");
-            void fetchDemoBalance(demoAccount.address).then((bal) => setBalanceUsdc(bal));
-          } else {
-            startDemoMutation.mutate(false);
-          }
-        }}
-        onMintFreshDemo={() => startDemoMutation.mutate(true)}
         ledgerHwStatus={ledgerHwStatus}
         ledgerProductName={ledgerProductName}
         ledgerSigner={ledgerSigner}
@@ -789,8 +839,10 @@ export function App() {
         isConnectingLedger={connectLedgerMutation.isPending}
         onSelectLedger={() => {
           if (ledgerHwStatus === "ready" && ledgerSigner) {
-            setActiveWalletMode("ledger");
-            if (ledgerStatus) setBalanceUsdc(ledgerStatus.balanceUsdc);
+            selectWalletMode("ledger");
+            void queryClient.invalidateQueries({
+              queryKey: ["wallet-balance", "ledger", ledgerSigner.address],
+            });
           } else if (ledgerHwStatus === "app_closed") {
             setShowLedgerConsole(true);
           } else {
@@ -801,8 +853,10 @@ export function App() {
         agentPolicy={agentPolicy}
         onSelectAgent={() => {
           if (agentSession && agentPolicy) {
-            setActiveWalletMode("agent");
-            setBalanceUsdc(agentPolicy.remainingUsdc);
+            selectWalletMode("agent");
+            void queryClient.invalidateQueries({
+              queryKey: ["wallet-balance", "agent", agentSession.agentAddress],
+            });
           } else {
             setShowLedgerConsole(true);
           }
@@ -836,13 +890,21 @@ export function App() {
         onProbeLedger={() => void probeLedgerHardware()}
         onConnectLedger={() => connectLedgerMutation.mutate()}
         onUseLedger={() => {
-          setActiveWalletMode("ledger");
-          if (ledgerStatus) setBalanceUsdc(ledgerStatus.balanceUsdc);
+          selectWalletMode("ledger");
+          if (ledgerSigner) {
+            void queryClient.invalidateQueries({
+              queryKey: ["wallet-balance", "ledger", ledgerSigner.address],
+            });
+          }
         }}
         onActivateLedgerUsdc={() => activateLedgerUsdcMutation.mutate()}
         onUseAgent={() => {
-          setActiveWalletMode("agent");
-          if (agentPolicy) setBalanceUsdc(agentPolicy.remainingUsdc);
+          selectWalletMode("agent");
+          if (agentSession) {
+            void queryClient.invalidateQueries({
+              queryKey: ["wallet-balance", "agent", agentSession.agentAddress],
+            });
+          }
         }}
         onApproveBudget={() => approveBudgetMutation.mutate()}
       />
@@ -852,28 +914,20 @@ export function App() {
       >
         <SafeCreationProgress active={startPasskeyMutation.isPending} stage={safeCreationStage} />
 
-        {errorBanner && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
-          >
-            {errorBanner}
-          </div>
-        )}
-
         {activeTab === "discover" && (
           <DiscoverHero
             activeWalletSummary={activeWalletSummary}
             passkeySupported={passkeySupported}
-            isProvisioningWallet={startPasskeyMutation.isPending || startDemoMutation.isPending}
+            isProvisioningWallet={startPasskeyMutation.isPending}
             categoryFilter={categoryFilter}
             categoryCounts={categoryCounts}
+            isCatalogLoading={catalogQuery.isPending}
             searchQuery={searchQuery}
             onGetStarted={() => {
               if (passkeySupported) {
                 startPasskeyMutation.mutate();
               } else {
-                startDemoMutation.mutate(false);
+                setShowLedgerConsole(true);
               }
             }}
             onOpenPublish={() => {
@@ -900,70 +954,124 @@ export function App() {
           />
         )}
 
-        {activeTab === "discover" &&
-          (filteredCatalog.length === 0 ? (
-            <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 px-6 py-14 text-center">
-              <Search className="h-6 w-6 text-slate-500" />
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-slate-200">
-                  {categoryFilter === "owned" ? "Your library is empty" : "No matching drops yet"}
-                </p>
-                <p className="text-xs text-slate-400">
-                  {categoryFilter === "owned"
-                    ? "Unlock any drop in one tap and it lives here forever — synced across your paired devices."
-                    : "Try clearing your search or switching to another category."}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCategoryFilter("all");
-                    setSearchQuery("");
-                  }}
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
-                >
-                  Show all drops
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStudioSection("publish");
-                    setActiveTab("studio");
-                  }}
-                  className="cursor-pointer rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300"
-                >
-                  Publish one in Studio
-                </button>
-              </div>
-            </section>
-          ) : (
-            <section className="grid gap-6 md:grid-cols-3">
-              {filteredCatalog.map((item) => (
-                <CatalogCard
-                  key={item.id}
-                  item={item}
-                  unlocked={unlockedMap[item.slug]}
-                  auction={auctionMap[item.slug]}
-                  activeAddress={activeAddress}
-                  nowMs={nowMs}
-                  devMode={devMode}
-                  tipValue={tipBySlug[item.slug]}
-                  onTipChange={(slug, val) => setTipBySlug((prev) => ({ ...prev, [slug]: val }))}
-                  isUnlockingAny={unlockMutation.isPending}
-                  isUnlockingThis={unlockingSlug === item.slug}
-                  unlockStage={unlockingSlug === item.slug ? unlockStage : null}
-                  isBiddingThis={biddingSlug === item.slug}
-                  onUnlock={(target) => unlockMutation.mutate(target)}
-                  onOpenViewer={(targetItem, targetUnlocked) =>
-                    setViewerTarget({ item: targetItem, unlocked: targetUnlocked })
-                  }
-                  onPlaceBid={(slug, amountUsdc) => bidMutation.mutate({ slug, amountUsdc })}
-                  onSettleAuction={(target) => settleAuctionMutation.mutate(target)}
-                />
+        {activeTab === "discover" && (
+          <>
+            <CatalogSkeletonGrid loading={catalogQuery.isPending} />
+            {!catalogQuery.isPending &&
+              (catalogQuery.isError ? (
+                <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-rose-500/30 bg-rose-500/5 px-6 py-14 text-center">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-200">
+                      Couldn&apos;t load drops right now
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {catalogQuery.error instanceof Error
+                        ? catalogQuery.error.message
+                        : "Please check your connection and try again."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void catalogQuery.refetch()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Retry
+                  </button>
+                </section>
+              ) : (catalogQuery.data?.length ?? 0) === 0 ? (
+                <section className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 px-6 py-16 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/10 text-amber-400 ring-1 ring-amber-400/25">
+                    <PenTool className="h-5 w-5" />
+                  </div>
+                  <div className="max-w-md space-y-1.5">
+                    <p className="text-base font-semibold text-slate-100">No drops published yet</p>
+                    <p className="text-xs leading-relaxed text-slate-400">
+                      Publish your first photo, video, audio track, recipe, essay, or Agent API in
+                      Studio — buyers unlock in one tap and 98% settles directly to your account.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudioSection("publish");
+                      setActiveTab("studio");
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 shadow-lg shadow-amber-400/10 transition hover:bg-amber-300"
+                  >
+                    <PenTool className="h-3.5 w-3.5" />
+                    Publish your first drop
+                  </button>
+                </section>
+              ) : filteredCatalog.length === 0 ? (
+                <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 px-6 py-14 text-center">
+                  <Search className="h-6 w-6 text-slate-500" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-200">
+                      {categoryFilter === "owned"
+                        ? "Your library is empty"
+                        : "No matching drops yet"}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {categoryFilter === "owned"
+                        ? "Unlock any drop in one tap and it lives here forever — synced across your paired devices."
+                        : "Try clearing your search or switching to another category."}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategoryFilter("all");
+                        setSearchQuery("");
+                      }}
+                      className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
+                    >
+                      Show all drops
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudioSection("publish");
+                        setActiveTab("studio");
+                      }}
+                      className="cursor-pointer rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300"
+                    >
+                      Publish one in Studio
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                <section className="grid gap-6 md:grid-cols-3">
+                  {filteredCatalog.map((item) => (
+                    <CatalogCard
+                      key={item.id}
+                      item={item}
+                      unlocked={unlockedMap[item.slug]}
+                      auction={auctionMap[item.slug]}
+                      activeAddress={activeAddress}
+                      nowMs={nowMs}
+                      devMode={devMode}
+                      tipValue={tipBySlug[item.slug]}
+                      onTipChange={(slug, val) =>
+                        setTipBySlug((prev) => ({ ...prev, [slug]: val }))
+                      }
+                      isUnlockingAny={unlockMutation.isPending}
+                      isUnlockingThis={unlockingSlug === item.slug}
+                      unlockStage={unlockingSlug === item.slug ? unlockStage : null}
+                      isBiddingThis={biddingSlug === item.slug}
+                      onUnlock={(target) => unlockMutation.mutate(target)}
+                      onOpenViewer={(targetItem, targetUnlocked) =>
+                        setViewerTarget({ item: targetItem, unlocked: targetUnlocked })
+                      }
+                      onPlaceBid={(slug, amountUsdc) => bidMutation.mutate({ slug, amountUsdc })}
+                      onSettleAuction={(target) => settleAuctionMutation.mutate(target)}
+                    />
+                  ))}
+                </section>
               ))}
-            </section>
-          ))}
+          </>
+        )}
       </main>
 
       <AccountModal
@@ -1009,9 +1117,12 @@ export function App() {
         onRecovered={({ wallet, explorerUrl }) => {
           setErrorBanner(null);
           setPasskeyWallet(wallet);
-          setActiveWalletMode("passkey");
-          setBalanceUsdc(wallet.balanceUsdc);
-          localStorage.setItem("ink402_passkey_wallet", JSON.stringify(wallet));
+          selectWalletMode("passkey");
+          queryClient.setQueryData(
+            ["wallet-balance", "passkey", wallet.contractId],
+            wallet.balanceUsdc,
+          );
+          localStorage.setItem(STORAGE_KEYS.passkeyWallet, JSON.stringify(wallet));
           setTraces((prev) => [
             {
               id: crypto.randomUUID(),
@@ -1036,6 +1147,8 @@ export function App() {
         agentSession={agentSession}
         auctionMap={auctionMap}
       />
+
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

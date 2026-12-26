@@ -1,4 +1,3 @@
-import type { DemoAccountResponse } from "@ink402/shared";
 import type { LedgerHardwareStatus, LedgerWebHidSigner } from "@ink402/signers";
 import {
   Bot,
@@ -11,10 +10,8 @@ import {
   KeyRound,
   Loader2,
   PenTool,
-  RefreshCw,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Terminal,
   Wallet,
 } from "lucide-react";
@@ -27,6 +24,7 @@ import type {
   PasskeyWalletState,
   SplitterStatus,
 } from "../lib/x402-client.js";
+import { Ink402Wordmark } from "./Ink402Logo.js";
 
 export interface NavbarProps {
   activeTab: "discover" | "studio";
@@ -43,10 +41,6 @@ export interface NavbarProps {
   passkeyWallet: PasskeyWalletState | null;
   isProvisioningPasskey: boolean;
   onSelectPasskey: () => void;
-  demoAccount: DemoAccountResponse | null;
-  isProvisioningDemo: boolean;
-  onSelectDemo: () => void;
-  onMintFreshDemo: () => void;
   ledgerHwStatus: LedgerHardwareStatus;
   ledgerProductName: string | null;
   ledgerSigner: LedgerWebHidSigner | null;
@@ -79,10 +73,6 @@ export function Navbar({
   passkeyWallet,
   isProvisioningPasskey,
   onSelectPasskey,
-  demoAccount,
-  isProvisioningDemo,
-  onSelectDemo,
-  onMintFreshDemo,
   ledgerHwStatus,
   ledgerProductName,
   ledgerSigner,
@@ -129,17 +119,10 @@ export function Navbar({
           <button
             type="button"
             onClick={() => onSelectTab("discover")}
-            className="flex cursor-pointer items-center gap-3 text-left group"
+            className="flex cursor-pointer items-center text-left group"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-400 ring-1 ring-amber-400/30 transition group-hover:bg-amber-400/20">
-              <Fingerprint className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold leading-tight tracking-tight text-slate-50">
-                ink402
-              </h1>
-              <p className="text-[11px] text-slate-400">Tap in · Signed in ink.</p>
-            </div>
+            <Ink402Wordmark className="h-8 w-auto transition group-hover:brightness-110 sm:h-9" />
+            <span className="sr-only">ink402</span>
           </button>
 
           <nav
@@ -189,7 +172,26 @@ export function Navbar({
             </a>
           )}
 
-          {/* Unified Wallet Switcher Pill */}
+          {/* Live Account Balance — positioned to the left of the account pill so digits grow leftward without shifting controls */}
+          {activeWalletSummary && !isProvisioningPasskey && (
+            <output
+              aria-label="Account balance"
+              className="flex min-w-[4.5rem] items-center justify-end pl-2"
+            >
+              {activeWalletSummary.balance !== null ? (
+                <span className="font-mono text-xs font-semibold tabular-nums text-slate-100">
+                  ${Number(activeWalletSummary.balance).toFixed(2)}
+                </span>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="skeleton-pill inline-block h-4 w-14 rounded-md"
+                />
+              )}
+            </output>
+          )}
+
+          {/* Unified Account Type Pill */}
           <div ref={walletMenuRef} className="relative">
             <button
               type="button"
@@ -203,12 +205,10 @@ export function Navbar({
                     ? "border-sky-400/40 bg-sky-500/10 text-sky-100 hover:border-sky-400/70"
                     : activeWalletSummary?.accent === "violet"
                       ? "border-violet-400/40 bg-violet-500/10 text-violet-100 hover:border-violet-400/70"
-                      : activeWalletSummary?.accent === "emerald"
-                        ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-100 hover:border-emerald-400/60"
-                        : "border-amber-400/50 bg-amber-400 text-slate-950 hover:bg-amber-300"
+                      : "border-amber-400/50 bg-amber-400 text-slate-950 hover:bg-amber-300"
               }`}
             >
-              {isProvisioningPasskey || isProvisioningDemo ? (
+              {isProvisioningPasskey ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : activeWalletSummary?.accent === "amber" ? (
                 <Fingerprint className="h-4 w-4 text-amber-300" />
@@ -216,8 +216,6 @@ export function Navbar({
                 <Cpu className="h-4 w-4 text-sky-400" />
               ) : activeWalletSummary?.accent === "violet" ? (
                 <Bot className="h-4 w-4 text-violet-300" />
-              ) : activeWalletSummary?.accent === "emerald" ? (
-                <Sparkles className="h-4 w-4 text-emerald-400" />
               ) : (
                 <Wallet className="h-4 w-4" />
               )}
@@ -225,18 +223,10 @@ export function Navbar({
               <span>
                 {isProvisioningPasskey
                   ? "Creating Safe…"
-                  : isProvisioningDemo
-                    ? "Connecting…"
-                    : activeWalletSummary
-                      ? activeWalletSummary.label
-                      : "Connect Wallet"}
+                  : activeWalletSummary
+                    ? activeWalletSummary.label
+                    : "Connect Account"}
               </span>
-
-              {activeWalletSummary && !isProvisioningPasskey && !isProvisioningDemo && (
-                <span className="rounded-md bg-slate-950/60 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-slate-100">
-                  ${Number(activeWalletSummary.balance).toFixed(2)}
-                </span>
-              )}
 
               <ChevronDown
                 className={`h-3.5 w-3.5 opacity-70 transition-transform ${
@@ -252,10 +242,7 @@ export function Navbar({
               >
                 <div className="flex items-center justify-between px-2.5 py-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Your Wallets
-                  </span>
-                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/20">
-                    Sandbox · $0 Fees
+                    Your Accounts
                   </span>
                 </div>
 
@@ -320,63 +307,7 @@ export function Navbar({
                     </div>
                   )}
 
-                  {/* 2. Demo Pocket */}
-                  <div
-                    className={`flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
-                      activeWalletMode === "demo" && demoAccount
-                        ? "bg-emerald-500/10 ring-1 ring-emerald-500/30"
-                        : "hover:bg-slate-800/80"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      disabled={isProvisioningDemo}
-                      onClick={() => {
-                        onSelectDemo();
-                        onWalletMenuOpenChange(false);
-                      }}
-                      className="flex flex-1 cursor-pointer items-center gap-2.5 text-left disabled:opacity-60"
-                    >
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
-                        {isProvisioningDemo ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Sparkles className="h-4 w-4" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-slate-100">Demo Pocket</div>
-                        <div className="truncate font-mono text-[10px] text-slate-400">
-                          {demoAccount
-                            ? `${demoAccount.address.slice(0, 8)}…${demoAccount.address.slice(-6)}`
-                            : "Instant Testnet USDC pocket"}
-                        </div>
-                      </div>
-                    </button>
-                    <div className="flex items-center gap-1">
-                      {demoAccount && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onMintFreshDemo();
-                            onWalletMenuOpenChange(false);
-                          }}
-                          disabled={isProvisioningDemo}
-                          title="Mint a fresh Testnet Demo Pocket"
-                          className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
-                        >
-                          <RefreshCw
-                            className={`h-3.5 w-3.5 ${isProvisioningDemo ? "animate-spin" : ""}`}
-                          />
-                        </button>
-                      )}
-                      {activeWalletMode === "demo" && demoAccount && (
-                        <Check className="h-4 w-4 text-emerald-400" />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* 3. Ledger Hardware Wallet (live 4-state WebHID detection) */}
+                  {/* 2. Ledger Hardware Wallet (live 4-state WebHID detection) */}
                   <div
                     className={`flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
                       activeWalletMode === "ledger" && ledgerSigner && ledgerHwStatus === "ready"
@@ -430,7 +361,9 @@ export function Navbar({
                         </div>
                         <div className="truncate font-mono text-[10px] text-slate-400">
                           {ledgerHwStatus === "ready" && ledgerSigner
-                            ? `$${Number(ledgerStatus?.balanceUsdc ?? 0).toFixed(2)} · ${ledgerSigner.address.slice(0, 6)}…${ledgerSigner.address.slice(-4)}`
+                            ? ledgerStatus
+                              ? `$${Number(ledgerStatus.balanceUsdc).toFixed(2)} · ${ledgerSigner.address.slice(0, 6)}…${ledgerSigner.address.slice(-4)}`
+                              : `${ledgerSigner.address.slice(0, 6)}…${ledgerSigner.address.slice(-4)}`
                             : ledgerHwStatus === "app_closed"
                               ? "Plugged in · Open Stellar app"
                               : ledgerHwStatus === "unsupported"

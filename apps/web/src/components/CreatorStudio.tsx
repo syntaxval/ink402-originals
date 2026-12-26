@@ -294,20 +294,45 @@ export function CreatorStudio({
               <div className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4">
                 <div className="text-[11px] font-medium text-slate-400">Total Earnings</div>
                 <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-300">
-                  {formatUsd(totalEarnings)}
+                  {studioQuery.isPending ? (
+                    <span
+                      aria-hidden="true"
+                      className="skeleton-pill inline-block h-7 w-24 rounded-md align-middle"
+                    />
+                  ) : (
+                    formatUsd(totalEarnings)
+                  )}
                 </div>
               </div>
               <div className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4">
                 <div className="text-[11px] font-medium text-slate-400">Total Unlocks</div>
                 <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-100">
-                  {totalSales}
+                  {studioQuery.isPending ? (
+                    <span
+                      aria-hidden="true"
+                      className="skeleton-pill inline-block h-7 w-14 rounded-md align-middle"
+                    />
+                  ) : (
+                    totalSales
+                  )}
                 </div>
               </div>
               <div className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4">
                 <div className="text-[11px] font-medium text-slate-400">Live Drops</div>
                 <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-amber-300">
-                  {liveCount}{" "}
-                  <span className="text-xs font-normal text-slate-500">/ {drops.length} total</span>
+                  {studioQuery.isPending ? (
+                    <span
+                      aria-hidden="true"
+                      className="skeleton-pill inline-block h-7 w-20 rounded-md align-middle"
+                    />
+                  ) : (
+                    <>
+                      {liveCount}{" "}
+                      <span className="text-xs font-normal text-slate-500">
+                        / {drops.length} total
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

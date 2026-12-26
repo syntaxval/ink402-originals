@@ -1,7 +1,7 @@
 import type { CatalogItemPreview } from "@ink402/shared";
 import type { UnlockResult } from "./x402-client.js";
 
-export type WalletMode = "demo" | "passkey" | "ledger" | "agent";
+export type WalletMode = "passkey" | "ledger" | "agent";
 
 export type CategoryFilter =
   | "all"
@@ -18,14 +18,22 @@ export type StudioSection = "publish" | "manage" | "verify";
 export interface ActiveWalletSummary {
   label: string;
   shortAddress: string;
-  balance: string;
-  accent: "amber" | "sky" | "violet" | "emerald";
+  /** `null` while the live balance for the active wallet is still loading. */
+  balance: string | null;
+  accent: "amber" | "sky" | "violet";
 }
 
 export function formatUsd(raw: string | number): string {
   const num = Number(raw);
   if (!Number.isFinite(num)) return "$0.00";
-  if (num > 0 && num < 0.01) return `$${num.toFixed(4).replace(/0+$/, "")}`;
+  // Preserve sub-cent precision (up to 4 decimals) whenever non-zero sub-cent
+  // digits exist (e.g. $0.098 creator + $0.002 fee = $0.10 on 7-decimal Stellar USDC).
+  const fixed4 = num.toFixed(4);
+  const trimmed = fixed4.replace(/0+$/, "");
+  const [, frac = ""] = trimmed.split(".");
+  if (frac.length > 2) {
+    return `$${trimmed}`;
+  }
   return `$${num.toFixed(2)}`;
 }
 
