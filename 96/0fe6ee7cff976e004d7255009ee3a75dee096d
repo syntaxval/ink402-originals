@@ -1,0 +1,14 @@
+contracts/auction/test_snapshots/test/admin_cancel_and_refund_returns_escrowed_bid_and_blocks_further_bids_or_settle.1.json
+  h_7e8b63f114c5a6 1-847
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "960fe6ee7cff976e004d7255009ee3a75dee096d",
+  "prompts": {},
+  "humans": {
+    "h_7e8b63f114c5a6": {
+      "author": "syntaxval <29269124+syntaxval@users.noreply.github.com>"
+    }
+  }
+}
