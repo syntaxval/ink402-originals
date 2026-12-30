@@ -1,0 +1,19 @@
+README.md
+  s_73cb58f208b61f::t_25023344c52850 2,13,22,48-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e88dc33af11fe6d786c2ea7420c939e62d9ca3d1",
+  "prompts": {},
+  "sessions": {
+    "s_73cb58f208b61f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f122697-fd02-48ad-a555-80d30b038155",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "syntaxval <29269124+syntaxval@users.noreply.github.com>"
+    }
+  }
+}
