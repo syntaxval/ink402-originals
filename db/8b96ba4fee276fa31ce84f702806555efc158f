@@ -1,0 +1,168 @@
+apps/web/src/showcase/purchases.ts
+  s_73cb58f208b61f::t_572b962b42fa05 1-61
+apps/web/src/components/ShowcaseNote.tsx
+  s_73cb58f208b61f::t_fe386352dcbec6 1-9,14-25
+  s_73cb58f208b61f::t_74946c43606a36 10-13
+.github/workflows/ci.yml
+  s_73cb58f208b61f::t_d2acb16f6600e7 23-43
+apps/web/src/components/DiscoverHero.tsx
+  s_73cb58f208b61f::t_fe386352dcbec6 3,66-68,81-85,98-100
+apps/web/content/timing.ts
+  s_73cb58f208b61f::t_66748063010fc0 1-3
+apps/web/src/components/DevInspectorDrawer.tsx
+  s_73cb58f208b61f::t_fe386352dcbec6 154
+apps/web/content/make-recipe.ts
+  s_73cb58f208b61f::t_ecadea8439158a 1-11
+apps/web/content/recipe.html
+  s_73cb58f208b61f::t_ecadea8439158a 1-9,11-21
+  s_73cb58f208b61f::t_fe386352dcbec6 10
+apps/web/src/index.css
+  s_73cb58f208b61f::t_499545a21e23f6 154-155,164
+  s_73cb58f208b61f::t_fe386352dcbec6 132-153,156-163,165-185
+apps/web/package.json
+  s_73cb58f208b61f::t_fe386352dcbec6 8,10
+services/autograph/watermark.py
+  s_73cb58f208b61f::t_ec861d92f5de7b 2,4-9,29,32-52,106-134,143,157-159,162-163,165-175,197-223
+apps/web/index.html
+  s_73cb58f208b61f::t_74946c43606a36 10-11
+apps/web/src/showcase/video.ts
+  s_73cb58f208b61f::t_fe386352dcbec6 120-121
+  s_73cb58f208b61f::t_572b962b42fa05 1-119,122-167
+apps/web/src/showcase/video.test.ts
+  s_73cb58f208b61f::t_d2d0bf508ba9c8 1-49
+apps/web/content/photo.py
+  s_73cb58f208b61f::t_572b962b42fa05 1-22
+README.md
+  s_73cb58f208b61f::t_74946c43606a36 2-3,5,7-9,12-17,20-22,25-31,34-36,38-45,47,55-56,59,65,67,69,71-73,75-79,81,83-85,87-107,109-130,142,144,146-148,156,158,161,165,167,169-185,188,190
+  s_73cb58f208b61f::t_d2acb16f6600e7 1,10,19,23,33,46,50-54,57-58,60-64,66,68,70,74,80,82,86,132-136,138-141,143,149,155,157,159-160,162,166,168,186
+  s_73cb58f208b61f::t_d388688c3a80a6 150-154
+  s_73cb58f208b61f::t_d5f0c1a618dac3 32,131
+apps/web/tsconfig.json
+  s_73cb58f208b61f::t_fe386352dcbec6 8
+apps/web/src/showcase/catalog.ts
+  s_73cb58f208b61f::t_5b5a9eb67f8d6d 81-83
+  s_73cb58f208b61f::t_572b962b42fa05 1-80,84-118
+apps/web/src/components/RecipePaper.tsx
+  s_73cb58f208b61f::t_f23a337627dbe9 44-45
+  s_73cb58f208b61f::t_fe386352dcbec6 1-43,46-64
+apps/web/src/lib/format.ts
+  s_73cb58f208b61f::t_fe386352dcbec6 69,74-76
+apps/web/src/lib/x402-client.ts
+  s_73cb58f208b61f::t_fe386352dcbec6 333-334,343-350,1028,1332,1342-1343
+LICENSE
+  s_73cb58f208b61f::t_ecadea8439158a 1-201
+apps/web/src/showcase/server.ts
+  s_73cb58f208b61f::t_572b962b42fa05 1-17,19-27,29-99,104-249,256-279,282-298,301-304,306-398
+  s_73cb58f208b61f::t_7d031ef55dcb74 253-255
+  s_73cb58f208b61f::t_15a804718a05f4 18,250-252,299-300
+  s_73cb58f208b61f::t_fe386352dcbec6 28,100-103,280-281,305
+apps/web/src/showcase/watermark.ts
+  s_73cb58f208b61f::t_ec861d92f5de7b 1-162
+apps/web/public/showcase/promo.json
+  s_73cb58f208b61f::t_f23a337627dbe9 1-40
+apps/web/src/App.tsx
+  s_73cb58f208b61f::t_fe386352dcbec6 27,68,107-109,227,309-311,556-558,570-574,776,927
+apps/web/content/browser.ts
+  s_73cb58f208b61f::t_ecadea8439158a 1-123
+apps/web/src/showcase/LeakGame.tsx
+  s_73cb58f208b61f::t_15a804718a05f4 6
+  s_73cb58f208b61f::t_fe386352dcbec6 1-5,7-157
+apps/web/content/make-readme.ts
+  s_73cb58f208b61f::t_b82db188c67fec 1-10
+apps/web/content/readme.ts
+  s_73cb58f208b61f::t_b7144976eda40c 83-86
+  s_73cb58f208b61f::t_b82db188c67fec 1-82,87-107
+apps/web/src/components/MediaLightboxModal.tsx
+  s_73cb58f208b61f::t_fe386352dcbec6 7,93-94
+apps/web/content/promo.html
+  s_73cb58f208b61f::t_2d21359b420483 1-5,7-23
+  s_73cb58f208b61f::t_fe386352dcbec6 6
+apps/web/.env.showcase
+  s_73cb58f208b61f::t_572b962b42fa05 1-2
+apps/web/src/components/Navbar.tsx
+  s_73cb58f208b61f::t_f23a337627dbe9 242
+  s_73cb58f208b61f::t_fe386352dcbec6 27,278,288-290,295,313-315,317-319,321-324,327-384,386-432,434-436,438-444,448,451,453-501,504
+apps/web/src/showcase/picture.ts
+  s_73cb58f208b61f::t_572b962b42fa05 1-2,7-8,10-12,14-22,31,48-57,59-65,67,69-92
+  s_73cb58f208b61f::t_15a804718a05f4 13,23-27,29-30
+  s_73cb58f208b61f::t_7d031ef55dcb74 3-6,9,28,32-47,58,68
+  s_73cb58f208b61f::t_fe386352dcbec6 66
+services/autograph/make_fragments.py
+  s_73cb58f208b61f::t_4c89a27abe6136 59-68
+  s_73cb58f208b61f::t_66748063010fc0 1-16,18-21,29,34-54,71-110,113-126,130-136
+  s_73cb58f208b61f::t_80f1423fb491dd 17,22-28,30,32-33,55-58,69-70,111-112,127-129
+  s_73cb58f208b61f::t_d2d0bf508ba9c8 31
+apps/web/public/_headers
+  s_73cb58f208b61f::t_f23a337627dbe9 1-7
+apps/web/src/showcase/pictures.ts
+  s_73cb58f208b61f::t_15a804718a05f4 1-45
+apps/web/src/showcase/watermark.test.ts
+  s_73cb58f208b61f::t_ec861d92f5de7b 1-57
+apps/web/content/drawing.ts
+  s_73cb58f208b61f::t_ecadea8439158a 1-114
+services/autograph/video_ab.py
+  s_73cb58f208b61f::t_66748063010fc0 54-56,86
+apps/web/content/promo.ts
+  s_73cb58f208b61f::t_2d21359b420483 1-134,142-260,271-379,381-384,386-410,412-425
+  s_73cb58f208b61f::t_66748063010fc0 135-141,261-270,380,385,411
+apps/web/src/showcase/mode.ts
+  s_73cb58f208b61f::t_74946c43606a36 4
+  s_73cb58f208b61f::t_572b962b42fa05 1-3
+apps/web/content/fonts/LICENSE.txt
+  s_73cb58f208b61f::t_5a346980f283d8 6
+  s_73cb58f208b61f::t_ecadea8439158a 1-5,7-100
+docs/architecture.md
+  s_73cb58f208b61f::t_74946c43606a36 4
+  s_73cb58f208b61f::t_d2acb16f6600e7 120-121,135
+apps/web/content/soundtrack.py
+  s_73cb58f208b61f::t_66748063010fc0 1-116
+apps/web/src/main.tsx
+  s_73cb58f208b61f::t_fe386352dcbec6 7,11-14
+  s_73cb58f208b61f::t_7eba548b4dea4b 15
+apps/web/content/recipe.ts
+  s_73cb58f208b61f::t_2d21359b420483 10
+  s_73cb58f208b61f::t_6f144c5b18ff29 138,158-160,165-166
+  s_73cb58f208b61f::t_ecadea8439158a 1-9,11-137,139-157,161-164,167-246
+apps/web/src/components/CatalogCard.tsx
+  s_73cb58f208b61f::t_fe386352dcbec6 160,163,165-166,353-363
+  s_73cb58f208b61f::t_04fb899b3b608d 19,162,164,181
+  s_73cb58f208b61f::t_82cde8f7f0e326 161
+apps/web/content/art.ts
+  s_73cb58f208b61f::t_fe386352dcbec6 2
+  s_73cb58f208b61f::t_ecadea8439158a 1,3-195
+apps/web/content/readme.html
+  s_73cb58f208b61f::t_b82db188c67fec 1-13
+services/autograph/test_watermark.py
+  s_73cb58f208b61f::t_ec861d92f5de7b 7,62-72
+  s_73cb58f208b61f::t_ecadea8439158a 61
+  s_73cb58f208b61f::t_6975e09238ed3e 73-75
+package.json
+  s_73cb58f208b61f::t_74946c43606a36 2,5
+apps/web/content/render-promo.ts
+  s_73cb58f208b61f::t_66748063010fc0 1-26
+apps/web/src/showcase/picture-worker.ts
+  s_73cb58f208b61f::t_15a804718a05f4 1-15
+apps/web/src/vite-env.d.ts
+  s_73cb58f208b61f::t_572b962b42fa05 1
+apps/web/src/components/CreatorStudio.tsx
+  s_73cb58f208b61f::t_f23a337627dbe9 917-921
+  s_73cb58f208b61f::t_fe386352dcbec6 26-27,965-974,1042-1044,1046-1047,1050-1055
+  s_73cb58f208b61f::t_d2d0bf508ba9c8 952-963,993-995
+  s_73cb58f208b61f::t_af385da8231146 964
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db8b96ba4fee276fa31ce84f702806555efc158f",
+  "prompts": {},
+  "sessions": {
+    "s_73cb58f208b61f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f122697-fd02-48ad-a555-80d30b038155",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "syntaxval <29269124+syntaxval@users.noreply.github.com>"
+    }
+  }
+}
