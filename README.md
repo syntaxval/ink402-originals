@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.webp" alt="Sell the original. Know every copy. The Matterhorn, a folded recipe, and the signatures hidden in Alice's and Bob's copies of the photo." width="100%">
+  <a href="https://ink402-originals.pages.dev"><img src="docs/images/banner.webp" alt="Sell the original. Know every copy. The Matterhorn, a folded recipe, and the signatures hidden in Alice's and Bob's copies of the photo." width="100%"></a>
 </p>
 
 <h1 align="center">ink402 originals</h1>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#try-it"><b>Try it</b></a> ·
+  <a href="https://ink402-originals.pages.dev"><b>Try it</b></a> ·
   <a href="#autographs"><b>Autographs</b></a> ·
   <a href="#how-it-works"><b>How it works</b></a> ·
   <a href="docs/architecture.md"><b>Design notes</b></a>
@@ -19,6 +19,7 @@
 <p align="center">
   <a href="https://github.com/syntaxval/ink402-originals/actions/workflows/ci.yml"><img src="https://github.com/syntaxval/ink402-originals/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-b45309" alt="License: Apache 2.0"></a>
+  <a href="https://ink402-originals.pages.dev"><img src="https://img.shields.io/badge/live-ink402--originals.pages.dev-4c6f62" alt="Live demo"></a>
   <img src="https://img.shields.io/badge/Stellar-testnet-0f172a?logo=stellar&logoColor=white" alt="Stellar testnet">
 </p>
 
@@ -44,7 +45,9 @@
 
 ## Try it
 
-The demo is a static site. The part that would be a server runs inside your browser. The accounts and the money are pretend, and the signatures are real.
+The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev). It's a static site, and the part that would be a server runs inside your browser. The accounts and the money are pretend, and the signatures are real.
+
+To run it yourself:
 
 ```bash
 pnpm install
