@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { downloadUnlockedItem } from "../lib/format.js";
 import type { UnlockResult } from "../lib/x402-client.js";
 import { KindIcon } from "./KindIcon.js";
+import { RecipePaper } from "./RecipePaper.js";
 
 export interface MediaLightboxModalProps {
   item: CatalogItemPreview;
@@ -89,6 +90,8 @@ export function MediaLightboxModal({ item, unlocked, onClose }: MediaLightboxMod
             >
               <track kind="captions" />
             </video>
+          ) : item.kind === "recipe" && unlocked.mediaUrl ? (
+            <RecipePaper sheet={unlocked.mediaUrl} title={item.title} text={unlocked.content} />
           ) : item.kind === "photo" ? (
             <img
               src={photoSrc}

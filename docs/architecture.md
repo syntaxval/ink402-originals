@@ -1,7 +1,7 @@
 # `ink402` — Permissionless x402 Content, Autographs & Ledger-Governed Budgets on Stellar
 
 > [!NOTE]
-> Living design notebook. We'll evolve this as we explore technical "fractals" and move it into a fresh repository's `docs/` folder once the concept and stack solidify.
+> The project is called ink402 originals now. This is the design notebook from before and during the build, so some of it is a plan and not a description. The [README](../README.md) says what exists. The biggest difference is the signatures: the plan was to use TrustMark, AudioSeal and C2PA. None of them is used. The project has its own watermarks, in [`services/autograph`](../services/autograph).
 
 ---
 
@@ -117,8 +117,8 @@ A built-in **Testnet Sandbox** so _anyone_ (human or AI agent) can experience th
 6. **Content Delivery, Re-Access & Pricing (Fractal #5):** Support per-item **Unlock Once** (permanent entitlement stored in Postgres + signed Entitlement JWT cookie/header, recoverable cross-device via wallet signature) and **Pay-Per-Call** modes. Store full media privately behind auto-generated public previews (`sharp` watermarks, text teasers, JSON schemas) + short-lived signed delivery URLs. Ship **Fixed + Dynamic/Dutch-Auction** pricing in MVP, with **Soroban Exclusive English Auctions** planned for v2.
 7. **Agent Interface (HTTP + MCP + Optional CLI):** Expose public catalog search & preview endpoints over standard HTTP (plus `llms.txt` / OpenAPI), and ship a thin **MCP Server** (and optional CLI) over a shared TypeScript x402 buyer client so AI agents can search, preview, and autonomously purchase within their Ledger-approved budget.
 8. **Downloadable Ownership & Two-Layer "Autographs" (Buyer-Bound Forensics):** Purchased files are **downloadable** ("you bought it, it's yours") and dynamically stamped on unlock with a two-layer **Autograph**:
-   - _Layer 1 — Exact Integrity & Provenance:_ Track dual hashes (`original_sha256` on creator upload + `autographed_sha256` on buyer delivery) + signed C2PA/provenance metadata linking `(creator_address, buyer_address, tx_hash, license)`.
-   - _Layer 2 — Forensic Traceability (SynthID-style, in from the start):_ Embed a compact **64–100 bit `autograph_id`** invisibly into high-value media using neural perceptual watermarking (**TrustMark** ONNX for images/video frames, **AudioSeal** for audio) that survives cropping, re-compression, and metadata stripping — mapping back to the exact on-chain Stellar `tx_hash` & buyer in Postgres.
+   - _Layer 1 — Exact Integrity & Provenance:_ Track dual hashes (`original_sha256` on creator upload + `autographed_sha256` on buyer delivery) + a purchase record linking `(creator_address, buyer_address, tx_hash, license)`.
+   - _Layer 2 — Forensic Traceability (SynthID-style, in from the start):_ Embed a compact **64–100 bit `autograph_id`** invisibly into high-value media using a perceptual watermark (8×8 DCT blocks for images, A/B slices for video, FFT bands for audio) that survives cropping, re-compression, and metadata stripping — mapping back to the exact on-chain Stellar `tx_hash` & buyer in Postgres.
    - _Text / Recipes:_ Longer works (essays, short stories) use subtle text fingerprinting; cheap short items (e.g. \$0.50 banana cake recipe) use lightweight metadata autographs.
 9. **Platform Economics, Donations & Anti-Greed Treasury (Fractal #6):**
    - **Atomic Non-Custodial Split (`Ink402Splitter`):** ~60-line Soroban contract splits every payment atomically (`Creator` + `ink402_treasury`) in one 5-second transaction with a hard on-chain fee ceiling (`MAX_FEE_BPS = 500`, max 5% — rug-pull proof by code).
@@ -132,7 +132,7 @@ A built-in **Testnet Sandbox** so _anyone_ (human or AI agent) can experience th
 - **Monorepo:** `pnpm` workspaces (`apps/web`, `apps/api`, `apps/mcp`, `packages/signers`, `packages/shared`, `services/autograph`, `contracts/`).
 - **Web (`apps/web`):** Vite + React 19 + TypeScript + Tailwind CSS v4 + TanStack Router & Query.
 - **API (`apps/api`):** Node 22 + Hono + TypeScript + Zod + PostgreSQL (Drizzle ORM) + S3-compatible client (local disk/MinIO in dev → Cloudflare R2 in prod).
-- **Autograph Sidecar (`services/autograph`):** Python (`uv` + FastAPI) orchestrating C++/Rust engines (`TrustMark` ONNX, `AudioSeal`, `FFmpeg`, `c2pa`), running speculatively in parallel with Stellar `/settle` (~5s) and evolving to A/B pre-segmented video assembly for large videos.
+- **Autograph Sidecar (`services/autograph`):** Python (`uv` + FastAPI) with NumPy, SciPy and `FFmpeg`, running speculatively in parallel with Stellar `/settle` (~5s) and evolving to A/B pre-segmented video assembly for large videos.
 - **Smart Contracts (`contracts/`):** Rust + `stellar-cli` (only when adding custom stacked Soroban `Policy` contracts or v2 Exclusive English Auctions).
 - **Testing & CI:** Vitest + Biome + GitHub Actions CI from day 1.
 - **Target Hosting Budget (~€0–€5/mo MVP):**

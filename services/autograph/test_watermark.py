@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import numpy as np
+import pytest
 from PIL import Image
 
 from watermark import DctWatermarkEngine
@@ -54,6 +55,21 @@ def test_watermark_survives_jpeg_recompression_and_metadata_strip() -> None:
     extracted = engine.extract(leaked_bytes)
     assert extracted.detected is True
     assert extracted.crc_valid is True
+    assert extracted.autograph_id == aid
+
+
+@pytest.mark.parametrize("quality", [90, 75, 60])
+def test_watermark_survives_a_crop_and_a_new_jpeg(quality: int) -> None:
+    engine = DctWatermarkEngine()
+    aid = "deadbeef12345678"
+    embedded = engine.embed(_make_sample_photo(), aid)
+
+    buf = io.BytesIO()
+    img = Image.open(io.BytesIO(embedded.image_bytes)).convert("RGB").crop((37, 21, 600, 380))
+    img.save(buf, format="JPEG", quality=quality)
+
+    extracted = engine.extract(buf.getvalue())
+    assert extracted.detected is True
     assert extracted.autograph_id == aid
 
 

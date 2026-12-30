@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { downloadUnlockedItem, formatUsd, getEffectiveTipUsdc } from "../lib/format.js";
 import type { EnglishAuctionState, UnlockResult, UnlockStage } from "../lib/x402-client.js";
+import { SHOWCASE } from "../showcase/mode.js";
 import { UnlockCardProgress } from "./DelightProgress.js";
 import { KindIcon } from "./KindIcon.js";
 
@@ -156,7 +157,13 @@ export function CatalogCard({
             aria-label={`Open ${item.title} in viewer`}
             className="group/stage relative block h-full w-full cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           >
-            {item.kind === "photo" ? (
+            {item.kind === "recipe" && unlocked.mediaUrl ? (
+              <img
+                src={previewImage ?? unlocked.mediaUrl}
+                alt={item.title}
+                className="h-full w-full object-cover transition duration-500 group-hover/stage:scale-[1.03]"
+              />
+            ) : item.kind === "photo" ? (
               <img
                 src={
                   unlocked.mediaUrl ??
@@ -171,6 +178,7 @@ export function CatalogCard({
               <div className="relative h-full w-full bg-black">
                 <video
                   src={unlocked.mediaUrl ?? unlocked.content}
+                  poster={SHOWCASE ? (previewImage ?? undefined) : undefined}
                   preload="metadata"
                   muted
                   playsInline
@@ -342,15 +350,17 @@ export function CatalogCard({
                           : ""}{" "}
                         · Fee {formatUsd(unlocked.receipt.split.feeAmountUsdc)}
                       </span>
-                      <a
-                        href={unlocked.receipt.split.splitterExplorerUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex shrink-0 items-center gap-1 hover:underline"
-                      >
-                        Splitter
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
+                      {unlocked.receipt.split.splitterExplorerUrl && (
+                        <a
+                          href={unlocked.receipt.split.splitterExplorerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex shrink-0 items-center gap-1 hover:underline"
+                        >
+                          Splitter
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>

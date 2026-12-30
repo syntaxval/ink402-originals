@@ -23,6 +23,8 @@ import {
   updateStudioItem,
   verifyImageAutograph,
 } from "../lib/x402-client.js";
+import { LeakGame } from "../showcase/LeakGame.js";
+import { SHOWCASE } from "../showcase/mode.js";
 import { KindIcon } from "./KindIcon.js";
 
 export interface CreatorStudioProps {
@@ -912,6 +914,11 @@ export function CreatorStudio({
               )}
 
               <div className="flex items-center justify-end gap-2.5 md:col-span-2 pt-2">
+                {SHOWCASE && (
+                  <p className="mr-auto text-xs text-slate-400">
+                    Your file stays in this browser, and the drop is gone after a reload.
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={() => onSectionChange("manage")}
@@ -942,11 +949,29 @@ export function CreatorStudio({
               </span>
             </div>
 
-            <p className="mb-4 text-xs text-slate-400">
-              Drop any unlocked Photo (PNG/JPEG), Video (MP4/MOV/WebM), or Audio (WAV/MP3/M4A) —
-              even after re-exporting or stripping metadata — to extract the hidden 64-bit watermark
-              and trace it back to the buyer&apos;s Stellar transaction.
-            </p>
+            {SHOWCASE ? (
+              <p className="mb-4 text-xs text-slate-400">
+                Every file sold here carries a hidden 64-bit ID. Play the game below, or drop in a
+                copy that you bought yourself, after changing it any way you like.
+              </p>
+            ) : (
+              <p className="mb-4 text-xs text-slate-400">
+                Drop any unlocked Photo (PNG/JPEG), Video (MP4/MOV/WebM), or Audio (WAV/MP3/M4A) —
+                even after re-exporting or stripping metadata — to extract the hidden 64-bit
+                watermark and trace it back to the buyer&apos;s Stellar transaction.
+              </p>
+            )}
+
+            {SHOWCASE && (
+              <LeakGame
+                isTracing={verifyMutation.isPending}
+                result={verifyResult}
+                onTrace={(file) => {
+                  setVerifyResult(null);
+                  if (file) verifyMutation.mutate(file);
+                }}
+              />
+            )}
 
             <label
               onDragOver={(e) => e.preventDefault()}
@@ -965,7 +990,9 @@ export function CreatorStudio({
               <span className="text-xs font-medium text-slate-200">
                 {verifyMutation.isPending
                   ? "Running forensic watermark extraction (DCT / FFT / 64-bit A/B)…"
-                  : "Drop a Photo (PNG/JPEG), Video (MP4/MOV), or Audio (WAV/MP3) to trace the buyer"}
+                  : SHOWCASE
+                    ? "Drop your picture or the film here to find its buyer"
+                    : "Drop a Photo (PNG/JPEG), Video (MP4/MOV), or Audio (WAV/MP3) to trace the buyer"}
               </span>
               <input
                 type="file"
@@ -1012,15 +1039,20 @@ export function CreatorStudio({
                       {verifyResult.matchedPurchase.itemSlug}
                     </div>
                     <div className="truncate">
-                      <span className="text-slate-400">Buyer (Leaker) Address:</span>{" "}
+                      <span className="text-slate-400">
+                        Buyer (Leaker){verifyResult.matchedPurchase.buyerName ? "" : " Address"}:
+                      </span>{" "}
                       <span className="text-amber-300">
-                        {verifyResult.matchedPurchase.buyerAddress}
+                        {verifyResult.matchedPurchase.buyerName ??
+                          verifyResult.matchedPurchase.buyerAddress}
                       </span>
                     </div>
-                    <div className="truncate">
-                      <span className="text-slate-400">Stellar Tx Hash:</span>{" "}
-                      {verifyResult.matchedPurchase.txHash}
-                    </div>
+                    {verifyResult.matchedPurchase.txHash && (
+                      <div className="truncate">
+                        <span className="text-slate-400">Stellar Tx Hash:</span>{" "}
+                        {verifyResult.matchedPurchase.txHash}
+                      </div>
+                    )}
                     {verifyResult.explorerUrl && (
                       <a
                         href={verifyResult.explorerUrl}

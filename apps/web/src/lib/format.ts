@@ -66,12 +66,14 @@ export function downloadUnlockedItem(item: CatalogItemPreview, unlocked: UnlockR
         ? "mp4"
         : item.kind === "audio"
           ? "m4a"
-          : item.kind === "photo"
+          : item.kind === "photo" || item.kind === "recipe"
             ? "png"
             : "bin";
     const filename = `${item.slug}-autographed.${ext}`;
     const sep = unlocked.mediaUrl.includes("?") ? "&" : "?";
-    a.href = `${unlocked.mediaUrl}${sep}download=${encodeURIComponent(filename)}`;
+    a.href = unlocked.mediaUrl.startsWith("blob:")
+      ? unlocked.mediaUrl
+      : `${unlocked.mediaUrl}${sep}download=${encodeURIComponent(filename)}`;
     a.download = filename;
     document.body.appendChild(a);
     a.click();

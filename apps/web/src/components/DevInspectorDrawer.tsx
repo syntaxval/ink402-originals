@@ -151,7 +151,7 @@ export function DevInspectorDrawer({
                     : "Not deployed yet"}
               </div>
             </div>
-            {passkeyWallet && (
+            {passkeyWallet?.explorerUrl && (
               <a
                 href={passkeyWallet.explorerUrl}
                 target="_blank"

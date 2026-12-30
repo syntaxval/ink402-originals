@@ -129,3 +129,57 @@
     }
   }
 }
+
+/* ============================================================================
+   Folded recipe
+   ============================================================================ */
+
+.recipe-paper {
+  max-width: min(32rem, 52vh);
+  aspect-ratio: 1000 / 1400;
+  perspective: 1600px;
+  transform-style: preserve-3d;
+}
+
+.recipe-part {
+  position: absolute;
+  inset-inline: 0;
+  background-repeat: no-repeat;
+  transform-style: preserve-3d;
+  transition: transform 900ms cubic-bezier(0.45, 0.05, 0.25, 1);
+}
+
+.recipe-top {
+  transform-origin: bottom;
+  /* Lifted a little, so the flap below doesn't poke through. */
+  transform: translateZ(5px) rotateX(-179.6deg);
+}
+
+.recipe-bottom {
+  transform-origin: top;
+  transform: rotateX(179.8deg);
+}
+
+.recipe-paper[data-open="true"] .recipe-part {
+  transform: translateZ(0) rotateX(0deg);
+}
+
+/* The top opens first, and closes last. */
+.recipe-paper[data-open="true"] .recipe-bottom,
+.recipe-paper[data-open="false"] .recipe-top {
+  transition-delay: 450ms;
+}
+
+.recipe-back {
+  position: absolute;
+  inset: 0;
+  background: #eadfc4 center / 100% 100%;
+  backface-visibility: hidden;
+  transform: rotateX(180deg) translateZ(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recipe-part {
+    transition: none;
+  }
+}

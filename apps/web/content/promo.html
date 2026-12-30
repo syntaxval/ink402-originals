@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8" />
+<canvas id="screen" width="1280" height="720"></canvas>
+<script type="module">
+  import { drawFrame, loadPictures } from "./promo.ts";
+
+  const canvas = document.getElementById("screen");
+  const g = canvas.getContext("2d");
+  const pictures = await loadPictures();
+  window.frame = (t, type = "image/jpeg", quality = 0.97) => {
+    drawFrame(g, t, pictures);
+    return canvas.toDataURL(type, quality);
+  };
+  if (new URLSearchParams(location.search).has("play")) {
+    const start = performance.now();
+    const step = () => {
+      drawFrame(g, ((performance.now() - start) / 1000) % 25.6, pictures);
+      requestAnimationFrame(step);
+    };
+    step();
+  }
+  window.isReady = true;
+</script>

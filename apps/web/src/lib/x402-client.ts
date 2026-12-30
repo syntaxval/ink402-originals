@@ -330,6 +330,8 @@ export async function provisionPasskeyWallet(
   const cfg = (cfgRes.ok ? await cfgRes.json() : { rpId: "localhost", rpName: "ink402" }) as {
     rpId: string;
     rpName: string;
+    /** The public demo has pretend accounts, so it must not leave a real passkey behind. */
+    pretend?: boolean;
   };
 
   const shortStamp = new Date().toLocaleString(undefined, {
@@ -338,12 +340,14 @@ export async function provisionPasskeyWallet(
     hour: "2-digit",
     minute: "2-digit",
   });
-  const created = await createPasskeyCredential({
-    rpId: cfg.rpId,
-    rpName: cfg.rpName,
-    userName: `ink402 · ${shortStamp}`,
-    displayName: "ink402 Safe",
-  });
+  const created = cfg.pretend
+    ? { credentialIdBase64Url: "demo", publicKeyHex: "" }
+    : await createPasskeyCredential({
+        rpId: cfg.rpId,
+        rpName: cfg.rpName,
+        userName: `ink402 · ${shortStamp}`,
+        displayName: "ink402 Safe",
+      });
 
   onStage?.("deploying");
   const res = await fetch("/api/passkey/account", {
@@ -1021,6 +1025,7 @@ export interface AutographVerifyResult {
     itemSlug: string;
     creatorAddress: string;
     buyerAddress: string;
+    buyerName?: string;
     txHash: string;
     originalSha256: string;
     autographedSha256: string;
@@ -1324,6 +1329,7 @@ export async function unlockItemWithX402(params: {
 
   const result = (await secondRes.json()) as UnlockResult;
 
+  const isSimulated = result.receipt?.mode === "testnet_simulated";
   const secs = result.receipt ? (result.receipt.settlementMs / 1000).toFixed(1) : "0.0";
   const settledSplit = result.receipt?.split
     ? ` (Soroban split: ${result.receipt.split.creatorAmountUsdc} creator${Number(result.receipt.split.tipUsdc) > 0 ? ` incl. ${result.receipt.split.tipUsdc} tip` : ""} + ${result.receipt.split.feeAmountUsdc} treasury)`
@@ -1333,8 +1339,8 @@ export async function unlockItemWithX402(params: {
     timestamp: now(),
     step: `GET /api/items/${slug} (+ PAYMENT-SIGNATURE)`,
     status: 200,
-    summary: `Settled ${requirement.amountUsdc} USDC on-chain in ${secs}s${settledSplit} • Autograph #${result.autograph?.autographId.slice(0, 10)}…`,
-    explorerUrl: result.receipt?.explorerUrl,
+    summary: `${isSimulated ? "Pretended to settle" : "Settled"} ${requirement.amountUsdc} USDC ${isSimulated ? "" : "on-chain "}in ${secs}s${settledSplit} • Autograph #${result.autograph?.autographId.slice(0, 10)}…`,
+    explorerUrl: isSimulated ? undefined : result.receipt?.explorerUrl,
     headers: {
       [X402_HEADERS.paymentSignature]: `${encodedSignature.slice(0, 44)}...`,
     },

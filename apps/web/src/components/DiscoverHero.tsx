@@ -1,5 +1,6 @@
 import { Fingerprint, PenTool, Search, X } from "lucide-react";
 import type { ActiveWalletSummary, CategoryFilter } from "../lib/format.js";
+import { SHOWCASE } from "../showcase/mode.js";
 import { Ink402Logo } from "./Ink402Logo.js";
 
 const CATEGORIES: ReadonlyArray<{ id: CategoryFilter; label: string }> = [
@@ -62,8 +63,9 @@ export function DiscoverHero({
               Direct drops from independent creators.
             </h2>
             <p className="text-sm leading-relaxed text-slate-400">
-              Unlock photos, videos, audio, writing, and APIs with one biometric tap. Creators keep
-              98% of every sale and 100% of tips.
+              {SHOWCASE
+                ? "Every copy is signed for its buyer, invisibly. Unlock something, then find out who leaked it in Studio."
+                : "Unlock photos, videos, audio, writing, and APIs with one biometric tap. Creators keep 98% of every sale and 100% of tips."}
             </p>
           </div>
 
@@ -76,7 +78,11 @@ export function DiscoverHero({
                 className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-amber-400/10 transition hover:bg-amber-300 disabled:opacity-60"
               >
                 <Fingerprint className="h-4 w-4" />
-                {isProvisioningWallet ? "Setting up your safe…" : "Get started with Touch ID"}
+                {isProvisioningWallet
+                  ? "Setting up your safe…"
+                  : SHOWCASE
+                    ? "Start with $500 of pretend money"
+                    : "Get started with Touch ID"}
               </button>
             ) : (
               <button
@@ -89,7 +95,9 @@ export function DiscoverHero({
               </button>
             )}
             <span className="text-[11px] text-slate-500">
-              Touch ID, Ledger, and AI Agent accounts
+              {SHOWCASE
+                ? "No sign-up. Nothing leaves your browser."
+                : "Touch ID, Ledger, and AI Agent accounts"}
             </span>
           </div>
         </div>

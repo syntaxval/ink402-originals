@@ -1,8 +1,8 @@
 {
-  "name": "ink402",
+  "name": "ink402-originals",
   "version": "0.1.0",
   "private": true,
-  "description": "Permissionless HTTP 402 content paywalls, forensic Autographs, and Ledger-governed budgets on Stellar",
+  "description": "A shop on Stellar where every copy is signed for its buyer, invisibly",
   "type": "module",
   "packageManager": "pnpm@11.28.11",
   "scripts": {

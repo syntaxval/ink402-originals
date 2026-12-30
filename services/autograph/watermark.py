@@ -1,9 +1,12 @@
 """
-Pluggable perceptual watermarking engine for ink402 Autographs.
+Perceptual image watermark for ink402 Autographs.
 
-Default engine: Y-channel 8x8 mid-frequency DCT differential modulation with
-CRC-16 verification and spatial majority voting (~30ms on CPU, survives JPEG
-re-compression and complete metadata stripping).
+Every 8x8 block of the picture carries one bit: whether its DCT coefficient (2, 3) is larger or
+smaller than (3, 2). A 10x8 tile of blocks holds the 64-bit autograph_id and a 16-bit CRC, and the
+tile repeats across the whole picture. The reader adds up all the copies of a bit, so a crop or
+strong JPEG compression costs some of them but not the ID.
+
+`apps/web/src/showcase/watermark.ts` is the same algorithm for the browser. Change both together.
 """
 
 from __future__ import annotations
@@ -23,10 +26,30 @@ ID_BITS = 64
 CRC_BITS = 16
 TOTAL_BITS = ID_BITS + CRC_BITS
 
-# Symmetric mid-frequency JPEG luminance coefficients (quantized identically by JPEG)
+# Two coefficients that JPEG quantizes about equally
 COEF_A = (2, 3)
 COEF_B = (3, 2)
-DEFAULT_STRENGTH = 14.0
+DEFAULT_STRENGTH = 26.0
+
+TILE_W = 10
+TILE_H = 8
+# One block with a hard edge must not outvote many quiet ones.
+VOTE_CLIP = 20.0
+# 5120 offsets are tried and the CRC has 16 bits, so a match alone can be luck.
+MIN_CONFIDENCE = 0.6
+# Searching for a shifted grid only looks at the middle of very large pictures.
+SEARCH_SIZE = 2048
+
+
+def _pattern() -> np.ndarray:
+    coefficients = np.zeros((8, 8))
+    coefficients[COEF_A] = 1.0
+    coefficients[COEF_B] = -1.0
+    return idctn(coefficients, norm="ortho")
+
+
+# The dot product of a block with this is coefficient A minus coefficient B.
+PATTERN = _pattern()
 
 
 @dataclass(frozen=True)
@@ -80,6 +103,35 @@ def _bits_to_id(bits: list[int]) -> tuple[str, bool]:
     return id_bytes.hex(), crc_read == _crc16(id_bytes)
 
 
+def _luma(rgb: np.ndarray) -> np.ndarray:
+    return rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
+
+
+def _differences(luma: np.ndarray) -> np.ndarray:
+    blocks_y, blocks_x = luma.shape[0] // 8, luma.shape[1] // 8
+    blocks = luma[: blocks_y * 8, : blocks_x * 8].reshape(blocks_y, 8, blocks_x, 8)
+    return np.einsum("aibj,ij->ab", blocks, PATTERN)
+
+
+def _tally(differences: np.ndarray) -> tuple[np.ndarray, float]:
+    """Add up all copies of each bit. Confidence is how much the copies agree."""
+    votes = np.clip(differences, -VOTE_CLIP, VOTE_CLIP)
+    sums = np.zeros((TILE_H, TILE_W))
+    sizes = np.zeros((TILE_H, TILE_W))
+    for row in range(TILE_H):
+        for column in range(TILE_W):
+            copies = votes[row::TILE_H, column::TILE_W]
+            sums[row, column] = copies.sum()
+            sizes[row, column] = np.abs(copies).sum()
+    return sums, float(np.mean(np.abs(sums) / np.maximum(sizes, 1e-6)))
+
+
+def _center(luma: np.ndarray) -> np.ndarray:
+    top = max(0, (luma.shape[0] - SEARCH_SIZE) // 2)
+    left = max(0, (luma.shape[1] - SEARCH_SIZE) // 2)
+    return luma[top : top + SEARCH_SIZE, left : left + SEARCH_SIZE]
+
+
 def _compute_psnr(orig: np.ndarray, mod: np.ndarray) -> float:
     mse = float(np.mean((orig.astype(np.float64) - mod.astype(np.float64)) ** 2))
     if mse <= 1e-10:
@@ -88,7 +140,7 @@ def _compute_psnr(orig: np.ndarray, mod: np.ndarray) -> float:
 
 
 class DctWatermarkEngine:
-    """Fast, robust 8x8 Y-channel mid-frequency DCT differential watermarker."""
+    """Writes and reads the watermark."""
 
     def __init__(self, strength: float = DEFAULT_STRENGTH) -> None:
         self.strength = strength
@@ -102,49 +154,25 @@ class DctWatermarkEngine:
         original_sha256 = hashlib.sha256(image_bytes).hexdigest()
         bits = _id_to_bits(autograph_id)
 
-        img = Image.open(io.BytesIO(image_bytes)).convert("YCbCr")
-        ycbcr = np.array(img, dtype=np.float32)
-        orig_y = ycbcr[:, :, 0].copy()
-        y = ycbcr[:, :, 0]
-
-        h, w = y.shape
-        bh = (h // 8) * 8
-        bw = (w // 8) * 8
-        if bh < 80 or bw < 80:
+        rgb = np.array(Image.open(io.BytesIO(image_bytes)).convert("RGB"), dtype=np.float64)
+        luma = _luma(rgb)
+        if min(luma.shape) < 80:
             raise ValueError("Image too small for robust perceptual watermarking (min 80x80)")
 
-        blocks_y = bh // 8
-        blocks_x = bw // 8
+        differences = _differences(luma)
+        blocks_y, blocks_x = differences.shape
         total_blocks = blocks_y * blocks_x
+        rows = np.arange(blocks_y)[:, None] % TILE_H
+        columns = np.arange(blocks_x)[None, :] % TILE_W
+        signs = np.array(bits)[rows * TILE_W + columns] * 2.0 - 1.0
+        push = np.maximum(0.0, self.strength - signs * differences) * 0.5 * signs
 
-        # Vectorized 8x8 block DCT across the entire Y channel in one C/SciPy call (~50x faster!)
-        cropped = y[:bh, :bw] - 128.0
-        blocks = cropped.reshape(blocks_y, 8, blocks_x, 8).transpose(0, 2, 1, 3)
-        dct_blocks = dctn(blocks, type=2, norm="ortho", axes=(-2, -1))
-
-        bit_pattern = np.array(
-            [bits[i % TOTAL_BITS] for i in range(total_blocks)], dtype=np.int8
-        ).reshape(blocks_y, blocks_x)
-
-        a = dct_blocks[:, :, COEF_A[0], COEF_A[1]]
-        b = dct_blocks[:, :, COEF_B[0], COEF_B[1]]
-        diff = a - b
-
-        need_one = (bit_pattern == 1) & (diff < self.strength)
-        adj_one = np.where(need_one, (self.strength - diff) * 0.5, 0.0)
-
-        need_zero = (bit_pattern == 0) & (diff > -self.strength)
-        adj_zero = np.where(need_zero, (self.strength + diff) * 0.5, 0.0)
-
-        dct_blocks[:, :, COEF_A[0], COEF_A[1]] = a + adj_one - adj_zero
-        dct_blocks[:, :, COEF_B[0], COEF_B[1]] = b - adj_one + adj_zero
-
-        recon = idctn(dct_blocks, type=2, norm="ortho", axes=(-2, -1)) + 128.0
-        y[:bh, :bw] = np.clip(recon.transpose(0, 2, 1, 3).reshape(bh, bw), 0.0, 255.0)
-
-        psnr_db = _compute_psnr(orig_y, y)
-        ycbcr[:, :, 0] = y
-        out_img = Image.fromarray(ycbcr.astype(np.uint8), mode="YCbCr").convert("RGB")
+        # The same change in red, green and blue moves only the brightness.
+        change = np.einsum("ab,ij->aibj", push, PATTERN).reshape(blocks_y * 8, blocks_x * 8)
+        rgb[: blocks_y * 8, : blocks_x * 8] += change[..., None]
+        marked = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+        psnr_db = _compute_psnr(luma, _luma(marked.astype(np.float64)))
+        out_img = Image.fromarray(marked)
 
         buf = io.BytesIO()
         fmt = output_format.upper()
@@ -166,6 +194,33 @@ class DctWatermarkEngine:
         )
 
     def extract(self, image_bytes: bytes) -> ExtractResult:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        luma = _center(_luma(np.array(img, dtype=np.float32)))
+        best = ExtractResult(False, None, 0.0, False, (luma.shape[0] // 8) * (luma.shape[1] // 8))
+        if best.blocks_sampled < TOTAL_BITS or min(luma.shape) < 88:
+            return self._extract_v1(image_bytes)
+
+        for shift_y in range(8):
+            for shift_x in range(8):
+                sums, confidence = _tally(_differences(luma[shift_y:, shift_x:]))
+                if confidence <= max(best.confidence, MIN_CONFIDENCE):
+                    continue
+                for row in range(TILE_H):
+                    for column in range(TILE_W):
+                        tile = np.roll(sums, (-row, -column), axis=(0, 1)).ravel()
+                        autograph_id, crc_valid = _bits_to_id([int(v > 0) for v in tile])
+                        if crc_valid:
+                            best = ExtractResult(
+                                detected=True,
+                                autograph_id=autograph_id,
+                                confidence=round(confidence, 4),
+                                crc_valid=True,
+                                blocks_sampled=best.blocks_sampled,
+                            )
+        return best if best.detected else self._extract_v1(image_bytes)
+
+    def _extract_v1(self, image_bytes: bytes) -> ExtractResult:
+        """Read marks from before the tiles, when the bits ran on from row to row."""
         img = Image.open(io.BytesIO(image_bytes)).convert("YCbCr")
         y = np.array(img, dtype=np.float32)[:, :, 0]
 

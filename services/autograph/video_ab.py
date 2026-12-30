@@ -51,7 +51,9 @@ class VideoVerifyResult:
     variant_sequence: str
 
 
-def _apply_ab_pair_to_frame(rgb_frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _apply_ab_pair_to_frame(
+    rgb_frame: np.ndarray, delta: float = DCT_DELTA
+) -> tuple[np.ndarray, np.ndarray]:
     """
     Compute Variant A (polarity=-1.0, bit 0) and Variant B (polarity=+1.0, bit 1)
     in a single float32 2D-DCT pass across all 8x8 luma blocks (2x-4x faster than two float64 passes).
@@ -81,7 +83,7 @@ def _apply_ab_pair_to_frame(rgb_frame: np.ndarray) -> tuple[np.ndarray, np.ndarr
     c1 = dct_base[:, :, 3, 2]
     c2 = dct_base[:, :, 2, 3]
     mean = np.float32(0.5) * (c1 + c2)
-    half = np.float32(0.5 * DCT_DELTA)
+    half = np.float32(0.5 * delta)
 
     cb_off = cb - np.float32(128.0)
     cr_off = cr - np.float32(128.0)

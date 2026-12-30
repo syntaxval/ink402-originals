@@ -1,44 +1,190 @@
-# ink402
+<p align="center">
+  <img src="docs/images/banner.webp" alt="Sell the original. Know every copy. The Matterhorn, a folded recipe, and the signatures hidden in Alice's and Bob's copies of the photo." width="100%">
+</p>
 
-Permissionless HTTP 402 content paywalls, forensic **Autographs**, and Ledger-governed spending budgets on **Stellar (Soroban + USDC)**.
+<h1 align="center">ink402 originals</h1>
 
-## Architecture & Roadmap
+<p align="center">
+  A shop for photos, films and recipes. Every copy is signed for its buyer, invisibly.<br>
+  If one leaks, the file itself says whose it was.
+</p>
 
-See [`docs/architecture.md`](./docs/architecture.md) for the complete architecture, decisions log, and 4-milestone MVP roadmap.
+<p align="center">
+  <a href="#try-it"><b>Try it</b></a> ·
+  <a href="#autographs"><b>Autographs</b></a> ·
+  <a href="#how-it-works"><b>How it works</b></a> ·
+  <a href="docs/architecture.md"><b>Design notes</b></a>
+</p>
 
-## Workspace Layout
+<p align="center">
+  <a href="https://github.com/syntaxval/ink402-originals/actions/workflows/ci.yml"><img src="https://github.com/syntaxval/ink402-originals/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-b45309" alt="License: Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/Stellar-testnet-0f172a?logo=stellar&logoColor=white" alt="Stellar testnet">
+</p>
 
-```text
-apps/
-  web/              # Vite + React 19 + Tailwind CSS v4 frontend & Live Testnet Demo
-  api/              # Node + Hono + Zod + Drizzle x402 Resource Server
-packages/
-  shared/           # Shared Zod schemas, x402 types, pricing & catalog models
-  signers/          # Unified AppSigner interface (SessionKey, Passkey, Ledger DMK)
-docs/
-  architecture.md   # Living architecture specification & decisions log
-```
+<p align="center">
+  <img src="https://img.shields.io/badge/Rust-Soroban-b9654f?logo=rust&logoColor=white" alt="Rust and Soroban">
+  <img src="https://img.shields.io/badge/TypeScript-5268a8?logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/React_19-5268a8?logo=react&logoColor=white" alt="React 19">
+  <img src="https://img.shields.io/badge/Python-4c6f62?logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Cloudflare-b5803c?logo=cloudflare&logoColor=white" alt="Cloudflare">
+</p>
 
-## Quick Start (Local Dev)
+> [!WARNING]
+> This is an experiment with play money. Nobody outside the project has reviewed the contracts. Don't put the API on the internet: some of its routes don't check who is asking, and its secrets have public default values. The demo doesn't use the API.
+
+## What it does
+
+- **Every copy is an original.** Two buyers of the same photo get two different files. They look the same, and each one carries its buyer's ID in the pixels.
+- **A leak names its buyer.** Crop the photo, save it as a small JPEG, remove the metadata. The ID is still there.
+- **Creators get paid in the same step.** A contract splits each payment between the creator and the shop. The shop takes 2%, and the contract never allows more than 5%.
+- **No email, no password, no coins to buy first.** Touch ID controls an account on Stellar, and the server pays the network fee.
+- **Agents can shop too.** You approve a budget with a Ledger, and an AI agent buys within it. The contract enforces the limit.
+- **Prices can move.** Fixed, falling every hour, pay what you want, or an auction for a single copy.
+
+## Try it
+
+The demo is a static site. The part that would be a server runs inside your browser. The accounts and the money are pretend, and the signatures are real.
 
 ```bash
-# 1. Start PostgreSQL (optional — API falls back to in-memory store if DATABASE_URL is unset)
-docker compose up -d
-
-# 2. Install dependencies
 pnpm install
-
-# 3. Run API + Web in parallel
-pnpm dev
+pnpm --filter @ink402/web dev:showcase
 ```
 
-- **Web UI:** http://localhost:5173
-- **API Server:** http://localhost:4020
+<p align="center">
+  <img src="docs/images/shop.webp" alt="The shop with a film, a folded recipe and a blurred photo of the Matterhorn." width="100%">
+  <br><sub>The recipe is a sheet of paper, folded like a letter. It opens when you do.</sub>
+</p>
 
-## Scripts
+Then play detective. Alice, Bob and Carol each bought a copy, and one of them puts theirs online. You guess who. The file knows.
 
-- `pnpm dev` — Run `apps/api` and `apps/web` concurrently
-- `pnpm test` — Run Vitest test suites across all packages
-- `pnpm typecheck` — Run TypeScript typechecking across all packages
-- `pnpm lint` — Run Biome lint & format checks
-- `pnpm build` — Build all packages and apps
+<p align="center">
+  <img src="docs/images/leak.webp" alt="A cropped and compressed recipe is traced back to Bob." width="100%">
+</p>
+
+You can also buy a copy, crop it, save it as a JPEG and drop it into Studio, under Verify Leak. It should say "You". Or sell a photo of your own. It stays in your browser.
+
+## Autographs
+
+An autograph is a random 64-bit number that belongs to one purchase. This is what it looks like in a photo, made visible:
+
+<p align="center">
+  <img src="docs/images/signature.webp" alt="The summit of the Matterhorn, next to the hidden patterns in Alice's and Bob's copies. The patterns differ." width="100%">
+</p>
+
+|                        | How it is signed                                                                                                                                                                                                                                                   |
+| :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Photos and recipes** | In each block of 8 by 8 pixels, two frequencies are nudged so that one is stronger. Which one wins is a 0 or a 1. The ID and its checksum take 80 blocks and repeat across the picture. The reader lets all the repeats vote, so a piece of the picture is enough. |
+| **Films**              | The film is encoded twice with opposite marks and cut into 64 slices. Each buyer gets slice 1 from version A or B, slice 2 from version A or B, and so on. The order is the ID.                                                                                    |
+| **Audio**              | The ID sits in the middle frequencies of the sound. Only the full app does this.                                                                                                                                                                                   |
+
+There is a promo, and of course it's signed too. Your browser puts your copy together by joining bytes, so nothing has to be encoded again:
+
+<p align="center">
+  <img src="docs/images/film.webp" alt="The ink402 film: a recipe is sold twice, one copy leaks, and the hidden signature names the buyer." width="600">
+</p>
+
+### What an autograph survives
+
+I measured this with the files in the demo. Other files can do better or worse.
+
+| What happened to the copy | Picture                          | Film                                 |
+| :------------------------ | :------------------------------- | :----------------------------------- |
+| Renamed, metadata removed | Found                            | Found                                |
+| Compressed again          | Found, JPEG quality 75 to 30     | Found at x264 CRF 28, lost at CRF 33 |
+| Cropped                   | Found, also with JPEG quality 60 | Not tested, probably lost            |
+| Made smaller              | Found at 75%, **lost** at 50%    | Found at 540p, **lost** at 480p      |
+| Cropped and made smaller  | **Lost**                         | **Lost**                             |
+| Never signed              | Names nobody                     | Names nobody                         |
+
+### What it can't do
+
+- **It doesn't stop copying.** It only tells you whose copy it was.
+- **It isn't proof.** A file can be stolen from an honest buyer. Take a match as a strong hint.
+- **It can be removed.** Somebody who knows how the mark works can wash it out, and two buyers who compare their copies can see where they differ.
+- **The demo gives its originals away.** A static site has no secrets, so the unsigned files are in this repository. In the full app they stay on the server.
+
+## How it works
+
+One sale in the full app:
+
+```mermaid
+sequenceDiagram
+    participant B as Buyer
+    participant S as Server
+    participant C as Contract on Stellar
+    participant A as Autograph service
+    B->>S: GET /api/items/matterhorn
+    S-->>B: 402 Payment Required, with the price
+    Note over B: Approve with Touch ID
+    B->>S: The same request, with a signature
+    S->>C: Pay, with the network fee covered
+    C->>C: Split between creator and shop
+    S->>A: Sign a copy with a new ID
+    A-->>S: This buyer's file
+    S-->>B: 200 OK, the file and a receipt
+```
+
+A leaked file goes the other way. The service reads the ID, and the server finds the purchase and its payment on Stellar.
+
+The picture reader exists twice, in [Python](services/autograph/watermark.py) for the server and in [TypeScript](apps/web/src/showcase/watermark.ts) for the demo. Each can read what the other wrote.
+
+## Run the full app
+
+You need Node 24, pnpm, [uv](https://docs.astral.sh/uv/) and ffmpeg.
+
+```bash
+pnpm install
+pnpm dev:autograph   # in one terminal
+pnpm dev:sim         # in another, with simulated payments
+```
+
+Open http://localhost:5173. `pnpm dev` uses Stellar's test network instead. Without a `DATABASE_URL`, the server forgets everything when it stops. `docker compose up -d` starts a PostgreSQL for it.
+
+`pnpm test`, `pnpm typecheck`, `pnpm lint` and `pnpm build` do what they say. `cargo test` in `contracts` tests the contracts, and `uv run pytest` in `services/autograph` tests the signatures.
+
+### Put the demo online
+
+It fits in Cloudflare's free plan, as a Pages project without functions.
+
+| Setting              | Value                                                      |
+| :------------------- | :--------------------------------------------------------- |
+| Build command        | `pnpm install && pnpm --filter @ink402/web build:showcase` |
+| Output directory     | `apps/web/dist`                                            |
+| Environment variable | `NODE_VERSION=24`                                          |
+
+### Sell something else
+
+The items are in [catalog.ts](apps/web/src/showcase/catalog.ts). This puts your own photo in the shop and removes its metadata, including the place where you took it:
+
+```bash
+cd apps/web
+../../services/autograph/.venv/bin/python content/photo.py path/to/photo.jpg
+```
+
+The recipe, the film and the pictures on this page are drawn in code. [apps/web/content](apps/web/content) has the scripts.
+
+## What is in here
+
+| Folder                                                   |                                                              |
+| :------------------------------------------------------- | :----------------------------------------------------------- |
+| [`services/autograph`](services/autograph)               | Signs and reads pictures, audio and video. Python            |
+| [`contracts/splitter`](contracts/splitter)               | Splits a payment between creator and shop. Rust, Soroban     |
+| [`contracts/passkey-account`](contracts/passkey-account) | An account that accepts passkeys and a printed recovery card |
+| [`contracts/budget-vault`](contracts/budget-vault)       | A budget for an agent, with a total and a limit per payment  |
+| [`contracts/auction`](contracts/auction)                 | Auctions that return the money of whoever was outbid         |
+| [`apps/web`](apps/web)                                   | The shop and the demo. React, Vite, Tailwind                 |
+| [`apps/api`](apps/api)                                   | The server. Hono, Drizzle, PostgreSQL                        |
+| [`apps/mcp`](apps/mcp)                                   | Lets an AI agent search, buy and check its budget            |
+| [`packages/signers`](packages/signers)                   | Passkeys, Ledger and session keys                            |
+| [`packages/shared`](packages/shared)                     | Types and prices                                             |
+
+## The other one
+
+This was called ink402 at first. [ink402 secrets](https://github.com/syntaxval/ink402-secrets) started as a copy of it and became the opposite: it sells secrets that its own server can't read. The paper and ink of the banana cake recipe come from there.
+
+## License
+
+[Apache 2.0](LICENSE), except the photo of the Matterhorn, which is © syntaxval, and the fonts, which have [their own license](apps/web/content/fonts/LICENSE.txt).
+
+Made by [syntaxval](https://github.com/syntaxval).

@@ -4,8 +4,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
 import "./index.css";
+import { SHOWCASE } from "./showcase/mode.js";
 
 globalThis.Buffer = Buffer;
+
+if (SHOWCASE) {
+  const { startShowcase } = await import("./showcase/server.js");
+  startShowcase();
+}
 
 const queryClient = new QueryClient();
 

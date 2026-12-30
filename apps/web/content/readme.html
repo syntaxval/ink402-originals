@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8" />
+<script type="module">
+  import { draw } from "./readme.ts";
+
+  const files = await draw();
+  window.files = () =>
+    files.map(([name, canvas]) => [
+      name,
+      canvas.toDataURL(name.endsWith("png") ? "image/png" : "image/webp", 0.9),
+    ]);
+  window.isReady = true;
+</script>

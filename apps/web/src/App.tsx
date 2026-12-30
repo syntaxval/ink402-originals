@@ -24,6 +24,7 @@ import { MediaLightboxModal } from "./components/MediaLightboxModal.js";
 import { Navbar } from "./components/Navbar.js";
 import { PairDevicePage } from "./components/PairDevicePage.js";
 import { RecoverWalletModal } from "./components/RecoverWalletModal.js";
+import { ShowcaseNote } from "./components/ShowcaseNote.js";
 import { type ToastItem, type ToastVariant, ToastViewport } from "./components/ToastViewport.js";
 import {
   type ActiveWalletSummary,
@@ -64,6 +65,7 @@ import {
   type UnlockStage,
   unlockItemWithX402,
 } from "./lib/x402-client.js";
+import { SHOWCASE } from "./showcase/mode.js";
 
 const VALID_TABS = new Set(["discover", "studio"]);
 const VALID_STUDIO_SECTIONS = new Set(["manage", "publish", "verify"]);
@@ -102,7 +104,9 @@ export function App() {
     initialWalletState.passkeyWallet,
   );
   const [passkeySupported, setPasskeySupported] = useState(
-    () => typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined",
+    () =>
+      SHOWCASE ||
+      (typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined"),
   );
   const [viewerTarget, setViewerTarget] = useState<{
     item: CatalogItemPreview;
@@ -220,7 +224,7 @@ export function App() {
   const [traces, setTraces] = useState<HttpTraceEntry[]>([]);
 
   const probeLedgerHardware = useCallback(async () => {
-    if (ledgerProbeInFlight.current) return;
+    if (SHOWCASE || ledgerProbeInFlight.current) return;
     ledgerProbeInFlight.current = true;
     setIsProbingLedger(true);
     try {
@@ -302,7 +306,9 @@ export function App() {
 
   // Refine passkey platform-authenticator capability & refresh saved agent policy in background
   useEffect(() => {
-    void checkPasskeySupport().then((caps) => setPasskeySupported(caps.supported));
+    if (!SHOWCASE) {
+      void checkPasskeySupport().then((caps) => setPasskeySupported(caps.supported));
+    }
     if (initialWalletState.agentSession) {
       void fetchAgentBudget(initialWalletState.agentSession.agentAddress).then((pol) => {
         if (pol) setAgentPolicy(pol);
@@ -547,7 +553,9 @@ export function App() {
           timestamp: new Date().toLocaleTimeString(),
           step: "POST /api/passkey/account",
           status: 201,
-          summary: `Deployed Soroban Passkey Smart Account ${wallet.contractId.slice(0, 8)}… (${wallet.balanceUsdc} USDC, secp256r1 __check_auth)`,
+          summary: SHOWCASE
+            ? `Made up an account with ${wallet.balanceUsdc} USDC of pretend money`
+            : `Deployed Soroban Passkey Smart Account ${wallet.contractId.slice(0, 8)}… (${wallet.balanceUsdc} USDC, secp256r1 __check_auth)`,
           explorerUrl: wallet.deployExplorerUrl ?? wallet.explorerUrl,
         },
         ...prev,
@@ -559,7 +567,11 @@ export function App() {
   const unlockMutation = useMutation({
     mutationFn: async (item: CatalogItemPreview) => {
       if (!signer || !activeAddress) {
-        throw new Error("Connect a Touch ID, Ledger, or AI Agent account first.");
+        throw new Error(
+          SHOWCASE
+            ? "Start with a demo account first. It takes a second."
+            : "Connect a Touch ID, Ledger, or AI Agent account first.",
+        );
       }
       setUnlockingSlug(item.slug);
       setUnlockStage("preparing");
@@ -761,7 +773,7 @@ export function App() {
   const activeWalletSummary = useMemo<ActiveWalletSummary | null>(() => {
     if (activeWalletMode === "passkey" && passkeyWallet) {
       return {
-        label: "Touch ID",
+        label: SHOWCASE ? "Demo account" : "Touch ID",
         shortAddress: `${passkeyWallet.contractId.slice(0, 5)}…${passkeyWallet.contractId.slice(-4)}`,
         balance: liveBalanceUsdc,
         accent: "amber",
@@ -912,6 +924,7 @@ export function App() {
       <main
         className={`mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:space-y-8 sm:px-6 sm:pt-8 ${devMode ? "pb-80" : "pb-12"}`}
       >
+        {SHOWCASE && <ShowcaseNote />}
         <SafeCreationProgress active={startPasskeyMutation.isPending} stage={safeCreationStage} />
 
         {activeTab === "discover" && (

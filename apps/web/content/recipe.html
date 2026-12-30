@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: "La Belle Aurore"; src: url("./fonts/LaBelleAurore.woff2"); }
+  @font-face { font-family: "EB Garamond"; src: url("./fonts/EBGaramond.woff2"); font-style: italic; }
+  body { margin: 0; background: #222; }
+</style>
+<script type="module">
+  import { drawCover, drawPreview, drawSheet } from "./recipe.ts";
+
+  await document.fonts.load('40px "La Belle Aurore"');
+  const cover = drawCover();
+  const files = [
+    ["recipe-sheet.webp", drawSheet(), 0.9],
+    ["recipe-cover.webp", cover, 0.85],
+    ["recipe-preview.webp", drawPreview(cover), 0.85],
+  ];
+  window.files = () => files.map(([name, canvas, q]) => [name, canvas.toDataURL("image/webp", q)]);
+  document.body.append(...files.map(([, canvas]) => canvas));
+  window.isReady = true;
+</script>
