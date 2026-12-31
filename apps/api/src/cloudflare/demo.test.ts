@@ -2,9 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
+import { readFees } from "./fees.js";
 import { addLimits } from "./limits.js";
 import { cloudflarePlatform, matchFilm } from "./platform.js";
-import { SHOP } from "./shop.js";
+import { SHOP, SHOP_SLUGS } from "./shop.js";
 import { type Sql, SqliteStore } from "./sqlite-store.js";
 
 const BUYER = "CAX33OQHOYX5RU5EDPNDF3VVCSUTJYNV47PEZ4GL4JHBSE2GKNBRWD7A";
@@ -72,6 +73,31 @@ describe("the public demo server", () => {
     expect(await response.json()).toMatchObject({ owned: true });
   });
 
+  it("shows a retired item only to the people who own it", async () => {
+    const { app, store } = startDemo();
+    const slugs = async () => {
+      const response = await app.request(`/api/catalog?buyer=${BUYER}`);
+      const { items } = (await response.json()) as { items: { slug: string }[] };
+      return items.map(({ slug }) => slug);
+    };
+    expect(await slugs()).not.toContain("matterhorn");
+    expect((await app.request("/api/items/matterhorn")).status).toBe(410);
+    await store.saveEntitlement({
+      itemSlug: "matterhorn",
+      buyerAddress: BUYER,
+      autographId: ID,
+      txHash: "tx",
+      nonce: "nonce",
+      amountUsdc: "0.50",
+      grantedAtIso: "2026-12-30T00:00:00.000Z",
+    });
+    expect(await slugs()).toContain("matterhorn");
+  });
+
+  it("knows who gets the money for every item", () => {
+    for (const { slug, paidLike } of SHOP) expect(SHOP_SLUGS).toContain(paidLike ?? slug);
+  });
+
   it("shows a visitor's drop only in the browser that published it", async () => {
     const { app } = startDemo();
     const published = await app.request("/api/items", { method: "POST", body: photoForm() });
@@ -114,6 +140,25 @@ describe("the public demo server", () => {
     }
     const last = await app.request("/api/items", { method: "POST", body: photoForm() });
     expect(last.status).toBe(429);
+  });
+});
+
+describe("readFees", () => {
+  const charged = { p50: "8458", p80: "37829", p95: "214810", max: "13522547" };
+  const horizon = {
+    last_ledger: "6531969",
+    last_ledger_base_fee: "100",
+    ledger_capacity_usage: "0.3",
+    fee_charged: charged,
+  };
+
+  it("turns the answer from Horizon into numbers", async () => {
+    const fees = JSON.parse(await readFees(async () => Response.json(horizon)));
+    expect(fees).toMatchObject({ ledger: 6531969, baseFee: 100, paid: { p50: 8458, p95: 214810 } });
+  });
+
+  it("fails if Horizon does, so nobody pays for it", async () => {
+    await expect(readFees(async () => new Response("", { status: 503 }))).rejects.toThrow("503");
   });
 });
 

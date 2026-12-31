@@ -14,9 +14,9 @@ const LEAKS = [
     change: "cropped, then saved as a JPEG at 60%",
   },
   {
-    slug: "matterhorn",
+    slug: "frost",
     label: "Leak the photo",
-    picture: "/showcase/photo.jpg",
+    picture: "/showcase/frost.jpg",
     change: "cropped, then saved as a JPEG at 60%",
   },
   {

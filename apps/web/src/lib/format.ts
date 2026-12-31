@@ -56,6 +56,10 @@ export function getEffectiveTipUsdc(
   return "0";
 }
 
+/** A text that comes as a picture of a signed sheet. */
+export const isOnPaper = ({ kind }: CatalogItemPreview, { mediaUrl }: UnlockResult) =>
+  (kind === "recipe" || kind === "essay") && !!mediaUrl;
+
 export function downloadUnlockedItem(item: CatalogItemPreview, unlocked: UnlockResult): void {
   const a = document.createElement("a");
 
@@ -66,7 +70,7 @@ export function downloadUnlockedItem(item: CatalogItemPreview, unlocked: UnlockR
         ? "mp4"
         : item.kind === "audio"
           ? "m4a"
-          : item.kind === "photo" || item.kind === "recipe"
+          : item.kind === "photo" || isOnPaper(item, unlocked)
             ? "png"
             : "bin";
     const filename = `${item.slug}-autographed.${ext}`;

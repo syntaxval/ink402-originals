@@ -18,6 +18,8 @@ export const PricingRuleSchema = z.discriminatedUnion("type", [
     floorPriceUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
     dropPerHourUsdc: z.string().regex(/^\d+(\.\d{1,7})?$/),
     intervalSeconds: z.number().int().positive().optional(),
+    /** The price goes back to the start this often. */
+    repeatsEverySeconds: z.number().int().positive().optional(),
     startedAtIso: z.string().datetime(),
   }),
   z.object({
@@ -205,11 +207,29 @@ export function calculateCurrentPriceUsdc(rule: PricingRule, now: Date = new Dat
   const dropPerIntervalUnits = BigInt(usdcToAtomicUnits(rule.dropPerHourUsdc));
   const intervalMs = (rule.intervalSeconds ?? 3600) * 1000;
 
-  const elapsedMs = Math.max(0, now.getTime() - new Date(rule.startedAtIso).getTime());
+  const sinceStartMs = Math.max(0, now.getTime() - new Date(rule.startedAtIso).getTime());
+  const elapsedMs = rule.repeatsEverySeconds
+    ? sinceStartMs % (rule.repeatsEverySeconds * 1000)
+    : sinceStartMs;
   const elapsedSteps = BigInt(Math.floor(elapsedMs / intervalMs));
   const totalDrop = elapsedSteps * dropPerIntervalUnits;
   const current = startUnits > totalDrop ? startUnits - totalDrop : 0n;
   const clamped = current < floorUnits ? floorUnits : current;
 
   return atomicUnitsToUsdc(clamped);
+}
+
+const QUOTE_LASTS_MS = 120_000;
+const QUOTE_STEP_MS = 5_000;
+
+/**
+ * Every price of the last two minutes, the current one first. Approving a payment takes a while, and
+ * a price that was quoted has to be good even if it changed in the meantime.
+ */
+export function recentPricesUsdc(rule: PricingRule, now: Date = new Date()): string[] {
+  const prices = new Set<string>();
+  for (let ago = 0; ago <= QUOTE_LASTS_MS; ago += QUOTE_STEP_MS) {
+    prices.add(calculateCurrentPriceUsdc(rule, new Date(now.getTime() - ago)));
+  }
+  return [...prices];
 }

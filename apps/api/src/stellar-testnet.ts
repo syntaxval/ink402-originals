@@ -1408,7 +1408,8 @@ export class StellarTestnetRelayer {
     };
     smartAccountAddress: string;
     creatorSlug: string;
-    expectedAmountUsdc: string;
+    /** Prices that were quoted lately. The payment has to match one of them. */
+    quotedUsdc: string[];
     signatureExpirationLedger: number;
     creatorSlugs: string[];
   }): Promise<LiveSettlementResult> {
@@ -1458,7 +1459,8 @@ export class StellarTestnetRelayer {
     if (tokenArg !== init.usdcSacId) {
       throw new Error("Authorization token does not match Testnet USDC SAC");
     }
-    if (amountAtomic !== BigInt(usdcToAtomicUnits(params.expectedAmountUsdc))) {
+    const amountUsdc = atomicUnitsToUsdc(amountAtomic);
+    if (!params.quotedUsdc.includes(amountUsdc)) {
       throw new Error("Authorization amount does not match required 402 price");
     }
     if (tipAtomic < 0n) {
@@ -1494,7 +1496,7 @@ export class StellarTestnetRelayer {
       settlementMs: Date.now() - startedAt,
       payer: params.smartAccountAddress,
       payTo: expectedPayTo,
-      amountUsdc: params.expectedAmountUsdc,
+      amountUsdc,
       split: {
         splitterContractId: init.splitterContractId,
         splitterExplorerUrl: getStellarExplorerContractUrl(
@@ -2331,7 +2333,8 @@ export class StellarTestnetRelayer {
     publisher?: string;
     signedInnerTxXdr: string;
     creatorSlug: string;
-    expectedAmountUsdc: string;
+    /** Prices that were quoted lately. The payment has to match one of them. */
+    quotedUsdc: string[];
     creatorSlugs: string[];
   }): Promise<LiveSettlementResult> {
     const startedAt = Date.now();
@@ -2395,7 +2398,8 @@ export class StellarTestnetRelayer {
         if (creatorArg !== expectedPayTo) {
           throw new Error("Vault spend creator does not match item payTo");
         }
-        if (amountAtomic !== BigInt(usdcToAtomicUnits(params.expectedAmountUsdc))) {
+        const amountUsdc = atomicUnitsToUsdc(amountAtomic);
+        if (!params.quotedUsdc.includes(amountUsdc)) {
           throw new Error("Vault spend amount does not match required 402 price");
         }
         if (tipAtomic < 0n) {
@@ -2417,7 +2421,7 @@ export class StellarTestnetRelayer {
           settlementMs: Date.now() - startedAt,
           payer: parsed.source,
           payTo: expectedPayTo,
-          amountUsdc: params.expectedAmountUsdc,
+          amountUsdc,
           split: {
             splitterContractId: init.budgetVaultContractId,
             splitterExplorerUrl: getStellarExplorerContractUrl(
@@ -2472,8 +2476,8 @@ export class StellarTestnetRelayer {
         throw new Error("Splitter token argument does not match Testnet USDC SAC");
       }
 
-      const expectedAtomic = BigInt(usdcToAtomicUnits(params.expectedAmountUsdc));
-      if (amountAtomic !== expectedAtomic) {
+      const amountUsdc = atomicUnitsToUsdc(amountAtomic);
+      if (!params.quotedUsdc.includes(amountUsdc)) {
         throw new Error("Splitter amount does not match required 402 price");
       }
       if (tipAtomic < 0n) {
@@ -2495,7 +2499,7 @@ export class StellarTestnetRelayer {
         settlementMs: Date.now() - startedAt,
         payer: parsed.source,
         payTo: expectedPayTo,
-        amountUsdc: params.expectedAmountUsdc,
+        amountUsdc,
         split: {
           splitterContractId,
           splitterExplorerUrl: getStellarExplorerContractUrl(
@@ -2525,7 +2529,6 @@ export class StellarTestnetRelayer {
       throw new Error("Payment asset does not match Testnet USDC");
     }
 
-    const expectedBaseAtomic = BigInt(usdcToAtomicUnits(params.expectedAmountUsdc));
     const creatorPaidAtomic = BigInt(usdcToAtomicUnits(op.amount));
     let feePaidAtomic = 0n;
 
@@ -2544,10 +2547,15 @@ export class StellarTestnetRelayer {
     }
 
     const totalPaidAtomic = creatorPaidAtomic + feePaidAtomic;
-    if (totalPaidAtomic < expectedBaseAtomic) {
+    // This kind of payment has no field for the tip. It is what was paid on top of the price.
+    const [priceAtomic] = params.quotedUsdc
+      .map((quote) => BigInt(usdcToAtomicUnits(quote)))
+      .filter((quote) => quote <= totalPaidAtomic)
+      .sort((a, b) => Number(b - a));
+    if (priceAtomic === undefined) {
       throw new Error("Payment amount is less than required 402 price");
     }
-    const tipPaidAtomic = totalPaidAtomic - expectedBaseAtomic;
+    const tipPaidAtomic = totalPaidAtomic - priceAtomic;
 
     const submitted = await this.submitFeeBumpViaSorobanRpc(this.payFor(relayerKeypair, parsed));
 
@@ -2557,7 +2565,7 @@ export class StellarTestnetRelayer {
       settlementMs: Date.now() - startedAt,
       payer: parsed.source,
       payTo: expectedPayTo,
-      amountUsdc: params.expectedAmountUsdc,
+      amountUsdc: atomicUnitsToUsdc(priceAtomic),
       split:
         splitterContractId && treasuryAddress && feePaidAtomic > 0n
           ? {

@@ -5,7 +5,7 @@ import { isHttps } from "../lib/session.js";
 import { type Platform, UploadRefused } from "../platform.js";
 import { prepareText } from "../text-upload.js";
 import { stampContentWithAutograph } from "../x402.js";
-import { SHOP_SLUGS } from "./shop.js";
+import { readLive, SHOP_SLUGS } from "./shop.js";
 import type { SqliteStore } from "./sqlite-store.js";
 
 const SHELF_COOKIE = "ink402_shelf";
@@ -45,6 +45,7 @@ export function cloudflarePlatform(options: {
     creatorSlugs: SHOP_SLUGS,
     later,
     onVisit,
+    readLive,
 
     async stamp(item, buyerAddress, txHash, fixedAutographId) {
       if (item.autographTier === "metadata") {

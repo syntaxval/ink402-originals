@@ -35,6 +35,8 @@ export interface Platform {
   /** Items with a payout account of their own. The rest names one in `creatorAddress`. */
   creatorSlugs: string[];
   stamp: Stamp;
+  /** Gets the newest content of an item that changes. It runs before the payment, so it may fail. */
+  readLive?(item: SeededCatalogItem): Promise<SeededCatalogItem>;
   mediaUrl?(item: SeededCatalogItem, autographId: string): string | undefined;
   prepareUpload(upload: {
     kind: MediaKind;

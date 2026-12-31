@@ -163,7 +163,7 @@ async function checkPasskeys() {
   assert.match(bought.content, /espresso/);
   assert.match(receipt.autograph?.autographId ?? "", /^[0-9a-f]{16}$/);
   log(who, `bought a recipe in ${receipt.settlementMs} ms, ${receipt.explorerUrl}`);
-  await visitor.expect(402, pay(visitor, "matterhorn", payment));
+  await visitor.expect(402, pay(visitor, "frost", payment));
   await visitor.expect(402, pay(visitor, "banana-cake", payment));
   const { balanceUsdc } = await visitor.expect(200, visitor.call(`/api/demo/account/${address}`));
   assert.equal(balanceUsdc, "499.90");
@@ -259,7 +259,7 @@ async function checkLedger() {
   assert.equal(funded.balanceUsdc, "500.00");
   log(who, `got test money at ${address}`);
 
-  const { extra } = await askPrice(visitor, "matterhorn", address, "ledger-clear");
+  const { extra } = await askPrice(visitor, "frost", address, "ledger-clear");
   const payment = {
     payer: address,
     signedTransactionXdr: signTransaction(
@@ -270,8 +270,8 @@ async function checkLedger() {
   };
   // The same signed payment twice at once must only count once.
   const [one, two] = await Promise.all([
-    pay(visitor, "matterhorn", payment),
-    pay(visitor, "matterhorn", payment),
+    pay(visitor, "frost", payment),
+    pay(visitor, "frost", payment),
   ]);
   assert.deepEqual([one.status, two.status].sort(), [200, 402]);
   const { receipt } = one.status === 200 ? one.body : two.body;
@@ -291,24 +291,46 @@ async function checkLedger() {
   log(who, `gave an agent 1.00 USDC, ${budget.createExplorerUrl}`);
 
   const agent = Keypair.fromSecret(budget.agentSecretKey);
-  const tooMuch = await askPrice(visitor, "matterhorn", agent.publicKey(), "agent-vault");
+  const tooMuch = await askPrice(visitor, "frost", agent.publicKey(), "agent-vault");
   assert.match(tooMuch.extra.escalationReason ?? "", /exceeds/);
-  const offer = await askPrice(visitor, "stellar-dex-feed", agent.publicKey(), "agent-vault");
-  const data = await visitor.expect(
-    200,
-    pay(visitor, "stellar-dex-feed", {
-      payer: agent.publicKey(),
-      signedTransactionXdr: signTransaction(
-        agent,
-        offer.extra.unsignedTransactionXdr ?? "",
-        offer.extra.networkPassphrase ?? "",
-      ),
-    }),
-  );
-  assert.match(data.content, /_ink402Autograph/);
+  const buyData = async (slug: string) => {
+    const offer = await askPrice(visitor, slug, agent.publicKey(), "agent-vault");
+    const signedTransactionXdr = signTransaction(
+      agent,
+      offer.extra.unsignedTransactionXdr ?? "",
+      offer.extra.networkPassphrase ?? "",
+    );
+    const payment = { payer: agent.publicKey(), signedTransactionXdr };
+    const { content, receipt } = await visitor.expect(200, pay(visitor, slug, payment));
+    assert.match(content, /_ink402Autograph/);
+    log("Agent", `bought ${slug} by itself, ${receipt.explorerUrl}`);
+    return JSON.parse(content);
+  };
+  await buyData("stellar-dex-feed");
+  const fees = await buyData("stellar-fees");
+  assert(fees.baseFee >= 100 && Date.now() - Date.parse(fees.readAt) < 60_000);
   const { policy } = await visitor.expect(200, visitor.call(`/api/budget/${agent.publicKey()}`));
-  assert.equal(policy.spentUsdc, "0.05");
-  log("Agent", `bought data by itself, ${data.receipt.explorerUrl}`);
+  assert.equal(policy.spentUsdc, "0.07");
+}
+
+/** Pays the old price after it has changed, like somebody who takes a minute to approve. */
+async function checkPriceDrop() {
+  const who = "Price drop";
+  const visitor = new Visitor();
+  const { passkey, address } = await newAccount(visitor, who);
+  const payment = await passkeyPayment(visitor, "ink402-promo", address, passkey);
+  const priceNow = async () => {
+    const { currentPriceUsdc } = await visitor.expect(
+      200,
+      visitor.call("/api/items/ink402-promo/preview"),
+    );
+    return currentPriceUsdc as string;
+  };
+  const before = await priceNow();
+  while ((await priceNow()) === before) await new Promise((resolve) => setTimeout(resolve, 2000));
+  const { receipt } = await visitor.expect(200, pay(visitor, "ink402-promo", payment));
+  assert.equal(receipt.amountUsdc, before);
+  log(who, `paid ${before} after it changed to ${await priceNow()}, ${receipt.explorerUrl}`);
 }
 
 async function checkAuctions() {
@@ -380,7 +402,12 @@ async function checkAuctions() {
   log(who, `settled, ${ended.settled.explorerUrl}`);
 }
 
-const results = await Promise.allSettled([checkPasskeys(), checkLedger(), checkAuctions()]);
+const results = await Promise.allSettled([
+  checkPasskeys(),
+  checkLedger(),
+  checkAuctions(),
+  checkPriceDrop(),
+]);
 for (const result of results) if (result.status === "rejected") console.error(result.reason);
 if (results.some(({ status }) => status === "rejected")) process.exit(1);
 console.log("Everything works.");

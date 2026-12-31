@@ -1,7 +1,7 @@
 import type { CatalogItemPreview } from "@ink402/shared";
 import { Download, X } from "lucide-react";
 import { useEffect } from "react";
-import { downloadUnlockedItem } from "../lib/format.js";
+import { downloadUnlockedItem, isOnPaper } from "../lib/format.js";
 import type { UnlockResult } from "../lib/x402-client.js";
 import { KindIcon } from "./KindIcon.js";
 import { RecipePaper } from "./RecipePaper.js";
@@ -90,8 +90,13 @@ export function MediaLightboxModal({ item, unlocked, onClose }: MediaLightboxMod
             >
               <track kind="captions" />
             </video>
-          ) : item.kind === "recipe" && unlocked.mediaUrl ? (
-            <RecipePaper sheet={unlocked.mediaUrl} title={item.title} text={unlocked.content} />
+          ) : isOnPaper(item, unlocked) ? (
+            <RecipePaper
+              sheet={mediaSrc}
+              {...(item.previewPayload.paper as { cover: string; back: string } | undefined)}
+              title={item.title}
+              text={unlocked.content}
+            />
           ) : item.kind === "photo" ? (
             <img
               src={photoSrc}

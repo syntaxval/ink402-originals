@@ -34,10 +34,10 @@ const STEPS = [
 /** The lines above that begin a new step. */
 const STEP_STARTS = [0, 2, 4, 5, 6];
 
-function paper(g: Ctx, width: number, height: number, seed: number) {
+export function paper(g: Ctx, width: number, height: number, seed: number, color = PAPER) {
   const noise = noise2(seed);
   const { speck } = getPaperTiles();
-  g.fillStyle = PAPER;
+  g.fillStyle = color;
   g.fillRect(0, 0, width, height);
   const clouds = pixels(96, 96, (x, y) => {
     const value = layered(noise, x / 14, y / 14);
@@ -86,7 +86,7 @@ function stamp(g: Ctx, x: number, y: number, size: number) {
 }
 
 export function drawSheet(): HTMLCanvasElement {
-  const { width, height, top, bottom } = SHEET;
+  const { width, height } = SHEET;
   const [canvas, g] = newCanvas(width, height);
   const random = rng(11);
   paper(g, width, height, 7);
@@ -167,7 +167,13 @@ export function drawSheet(): HTMLCanvasElement {
   g.stroke();
   stamp(g, 850, 1268, 190);
 
-  // Where it was folded.
+  creases(g);
+  return canvas;
+}
+
+/** Where the sheet was folded. */
+export function creases(g: Ctx) {
+  const { width, height, top, bottom } = SHEET;
   for (const crease of [top, height - bottom]) {
     const shade = g.createLinearGradient(0, crease - 22, 0, crease + 22);
     shade.addColorStop(0, "rgb(90 60 20 / 0)");
@@ -177,7 +183,6 @@ export function drawSheet(): HTMLCanvasElement {
     g.fillStyle = shade;
     g.fillRect(0, crease - 22, width, 44);
   }
-  return canvas;
 }
 
 /** The outside of the part that folds over the front. */
@@ -214,10 +219,14 @@ export function drawCover(): HTMLCanvasElement {
   return canvas;
 }
 
-/** The folded recipe on a coloured table, for the shop. */
-export function drawPreview(cover: HTMLCanvasElement): HTMLCanvasElement {
+/** The folded sheet on a coloured table, for the shop. */
+export function drawPreview(
+  cover: HTMLCanvasElement,
+  table = "#3f6a5c",
+  back = "#eadfc4",
+): HTMLCanvasElement {
   const [canvas, g] = newCanvas(960, 600);
-  g.fillStyle = "#3f6a5c";
+  g.fillStyle = table;
   g.fillRect(0, 0, 960, 600);
   const light = g.createRadialGradient(330, 120, 40, 480, 300, 700);
   light.addColorStop(0, "rgb(255 255 255 / .16)");
@@ -235,7 +244,7 @@ export function drawPreview(cover: HTMLCanvasElement): HTMLCanvasElement {
     g.shadowBlur = blur;
     g.shadowOffsetX = blur / 3;
     g.shadowOffsetY = blur / 2;
-    g.fillStyle = "#eadfc4";
+    g.fillStyle = back;
     g.fillRect(-width / 2, -height / 2, width, h);
     g.restore();
     paint();

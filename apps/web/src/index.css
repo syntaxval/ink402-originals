@@ -309,7 +309,7 @@
 .recipe-back {
   position: absolute;
   inset: 0;
-  background: #eadfc4 center / 100% 100%;
+  background: var(--paper-back, #eadfc4) center / 100% 100%;
   backface-visibility: hidden;
   transform: rotateX(180deg) translateZ(1px);
 }

@@ -41,7 +41,7 @@
 - **Creators get paid in the same step.** A contract splits each payment between the creator and the shop. The shop takes 2%, and the contract never allows more than 5%.
 - **No email, no password, no coins to buy first.** Touch ID controls an account on Stellar, and the server pays the network fee.
 - **Agents can shop too.** You approve a budget with a Ledger, and an AI agent buys within it. The contract enforces the limit.
-- **Prices can move.** Fixed, falling every hour, pay what you want, or an auction for a single copy.
+- **Prices can move.** Fixed, falling with time, pay what you want, or an auction for a single copy.
 
 ## Try it
 
@@ -50,6 +50,9 @@ The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev).
 - **Touch ID** is the key to your account. There is no password.
 - **12 words** bring the account back if you lose the device. You can also add a second device with a QR code.
 - **A Ledger** works in Chrome and Edge. It can pay, and it can give an AI agent a budget.
+- **Two APIs** sell data to agents, one request at a time. One of them reads the current fees on Stellar's test network, and those numbers are real.
+- **The film gets cheaper** every minute, from $1.00 down to $0.10. After ten minutes it starts over. A price you were quoted is good for two minutes.
+- **The field note costs what you want**, from $0.05.
 - **An auction** starts every ten minutes. If somebody outbids you, the contract sends your money back in the same transaction.
 
 [What is this?](https://ink402-originals.pages.dev/#about) tells the whole story with pictures, and its [advanced part](https://ink402-originals.pages.dev/#about/advanced) lets you damage a signed photo and see if the ID survives.
@@ -57,8 +60,8 @@ The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev).
 It has a day and a night theme. The page follows your system until you pick one in the header.
 
 <p align="center">
-  <img src="docs/images/shop.webp" alt="The shop with a film, a folded recipe and a blurred photo of the Matterhorn." width="100%">
-  <br><sub>The recipe is a sheet of paper, folded like a letter. It opens when you do.</sub>
+  <img src="docs/images/shop.webp" alt="The shop with an auction, a film whose price drops, a field note for what you want to pay, a recipe, a photo and data for agents." width="100%">
+  <br><sub>The recipe and the field note are sheets of paper, folded like letters. They open when you do.</sub>
 </p>
 
 Then play detective. Alice, Bob and Carol are made up, but their copies are signed like all others. One of them puts theirs online. You guess who. The file knows.
@@ -119,7 +122,7 @@ sequenceDiagram
     participant S as Server
     participant C as Contract on Stellar
     participant A as Autograph service
-    B->>S: GET /api/items/matterhorn
+    B->>S: GET /api/items/frost
     S-->>B: 402 Payment Required, with the price
     Note over B: Approve with Touch ID
     B->>S: The same request, with a signature
@@ -180,10 +183,12 @@ The items are in [shop.ts](apps/api/src/cloudflare/shop.ts). This puts your own 
 
 ```bash
 cd apps/web
-../../services/autograph/.venv/bin/python content/photo.py path/to/photo.jpg
+../../services/autograph/.venv/bin/python content/photo.py path/to/photo.jpg my-photo
 ```
 
-The recipe, the film and the pictures on this page are drawn in code. [apps/web/content](apps/web/content) has the scripts.
+It writes `my-photo.jpg` and a blurred `my-photo-preview.webp`. Add an item for them in `shop.ts`. With `paidLike` it shares the payout account of another item, and without it you run `set-up:demo` again.
+
+The recipe, the field note, the film and the pictures on this page are drawn in code. [apps/web/content](apps/web/content) has the scripts.
 
 ## What is in here
 
@@ -206,6 +211,6 @@ This was called ink402 at first. [ink402 secrets](https://github.com/syntaxval/i
 
 ## License
 
-[Apache 2.0](LICENSE), except the photo of the Matterhorn, which is © syntaxval, and the fonts, which have [their own license](apps/web/content/fonts/LICENSE.txt).
+[Apache 2.0](LICENSE), except the photos of the Matterhorn and of the frost, which are © syntaxval, and the fonts, which have [their own license](apps/web/content/fonts/LICENSE.txt).
 
 Made by [syntaxval](https://github.com/syntaxval).

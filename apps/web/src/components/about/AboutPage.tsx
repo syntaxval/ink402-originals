@@ -247,8 +247,7 @@ export function AboutPage({
           <a href="https://github.com/syntaxval" target="_blank" rel="noreferrer">
             the others
           </a>
-          . I took the photos of the Matterhorn myself. Marta, Alice and Bob are made up, but the
-          cake should work.
+          . I took the photos myself. Marta, Alice and Bob are made up, but the cake should work.
         </p>
       </section>
 

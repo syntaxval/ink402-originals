@@ -9,6 +9,7 @@ import {
   PaymentSignaturePayloadSchema,
   type PricingRule,
   PricingRuleSchema,
+  recentPricesUsdc,
   STELLAR_NETWORKS,
   usdcToAtomicUnits,
   X402_HEADERS,
@@ -701,7 +702,16 @@ export function createApp({ store, platform, relayer }: CreateAppOptions) {
       if (await store.hasNonce(payload.nonce)) {
         return c.json({ error: "Payment nonce already settled (replay blocked)" }, 409);
       }
-      const expectedAmountUsdc = calculateCurrentPriceUsdc(item.pricing);
+      const quotedUsdc = recentPricesUsdc(item.pricing);
+
+      // Before any money moves, because nobody should pay for data that didn't arrive.
+      let current = item;
+      try {
+        current = (await platform.readLive?.(item)) ?? item;
+      } catch (err) {
+        console.error("[ink402-api] The live data didn't arrive:", err);
+        return c.json({ error: "The data isn't available now. You paid nothing." }, 503);
+      }
 
       let settled: Awaited<ReturnType<StellarTestnetRelayer["settleGaslessPaymentXdr"]>>;
       try {
@@ -712,7 +722,7 @@ export function createApp({ store, platform, relayer }: CreateAppOptions) {
             smartAccountAddress: payload.payer,
             creatorSlug: item.slug,
             publisher: item.creatorAddress,
-            expectedAmountUsdc,
+            quotedUsdc,
             signatureExpirationLedger: payload.expirationLedger,
             creatorSlugs: seededSlugs,
           });
@@ -721,7 +731,7 @@ export function createApp({ store, platform, relayer }: CreateAppOptions) {
             signedInnerTxXdr: payload.signedTransactionXdr,
             creatorSlug: item.slug,
             publisher: item.creatorAddress,
-            expectedAmountUsdc,
+            quotedUsdc,
             creatorSlugs: seededSlugs,
           });
         } else {
@@ -739,7 +749,7 @@ export function createApp({ store, platform, relayer }: CreateAppOptions) {
       }
 
       const { stampedContent, autographId, autographedSha256 } = await platform.stamp(
-        item,
+        current,
         settled.payer,
         settled.txHash,
       );
@@ -751,7 +761,7 @@ export function createApp({ store, platform, relayer }: CreateAppOptions) {
         creatorAddress: settled.payTo,
         buyerAddress: settled.payer,
         txHash: settled.txHash,
-        originalSha256: item.originalSha256,
+        originalSha256: current.originalSha256,
         autographedSha256,
         tier: item.autographTier,
         settledAtIso,
@@ -785,7 +795,7 @@ export function createApp({ store, platform, relayer }: CreateAppOptions) {
         split: settled.split,
         autograph: {
           autographId,
-          originalSha256: item.originalSha256,
+          originalSha256: current.originalSha256,
           autographedSha256,
           tier: item.autographTier,
         },

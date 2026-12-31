@@ -6,14 +6,20 @@
   body { margin: 0; background: #222; }
 </style>
 <script type="module">
+  import { drawNote, drawNoteCover } from "./field-note.ts";
   import { drawCover, drawPreview, drawSheet } from "./recipe.ts";
 
   await document.fonts.load('40px "La Belle Aurore"');
+  await document.fonts.load('italic 40px "EB Garamond"');
   const cover = drawCover();
+  const noteCover = drawNoteCover();
   const files = [
     ["recipe-sheet.webp", drawSheet(), 0.9],
     ["recipe-cover.webp", cover, 0.85],
     ["recipe-preview.webp", drawPreview(cover), 0.85],
+    ["field-note-sheet.webp", drawNote(), 0.9],
+    ["field-note-cover.webp", noteCover, 0.85],
+    ["field-note-preview.webp", drawPreview(noteCover, "#8d5a3c", "#d9e2e4"), 0.85],
   ];
   window.files = () => files.map(([name, canvas, q]) => [name, canvas.toDataURL("image/webp", q)]);
   document.body.append(...files.map(([, canvas]) => canvas));

@@ -28,7 +28,7 @@ export class Ink402Originals extends DurableObject<Env> {
     }
     const shop = SHOP.map((item) => ({
       ...item,
-      creatorAddress: config.accounts[`creator:${item.slug}`] ?? "",
+      creatorAddress: config.accounts[`creator:${item.paidLike ?? item.slug}`] ?? "",
     }));
     const store = new SqliteStore(ctx.storage.sql as unknown as Sql, shop, (role) =>
       systemAccount(config, role),

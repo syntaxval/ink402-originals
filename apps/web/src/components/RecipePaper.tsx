@@ -1,15 +1,21 @@
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 
-/** Where the sheet is folded, as shares of its height. The sheet is drawn in `content/recipe.ts`. */
+/** Where the sheets from `content/recipe.ts` are folded, as shares of their height. */
 const FOLDS = [470 / 1400, 990 / 1400] as const;
 
-/** A recipe on paper, folded like a letter. It opens by itself, and again on a click. */
+/** A sheet of paper, folded like a letter. It opens by itself, and again on a click. */
 export function RecipePaper({
   sheet,
+  cover = "/showcase/recipe-cover.webp",
+  back,
   title,
   text,
 }: {
   sheet: string;
+  /** The outside of the part that folds over the front. */
+  cover?: string;
+  /** The colour of the back of the paper. */
+  back?: string;
   title: string;
   text: string;
 }) {
@@ -40,6 +46,7 @@ export function RecipePaper({
         aria-label={open ? `Fold ${title}` : `Unfold ${title}`}
         className="recipe-paper relative block w-full cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-amber-400"
         data-open={open}
+        style={{ "--paper-back": back } as CSSProperties}
       >
         {/* A little taller than its part, so no gap shows at the folds. */}
         <span className="recipe-part" style={part(first - 0.002, second + 0.002)} />
@@ -47,10 +54,7 @@ export function RecipePaper({
           <span className="recipe-back" />
         </span>
         <span className="recipe-part recipe-top" style={part(0, first)}>
-          <span
-            className="recipe-back"
-            style={{ backgroundImage: 'url("/showcase/recipe-cover.webp")' }}
-          />
+          <span className="recipe-back" style={{ backgroundImage: `url("${cover}")` }} />
         </span>
       </button>
       <details className="w-full max-w-lg text-xs text-slate-400">

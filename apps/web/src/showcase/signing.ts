@@ -17,8 +17,10 @@ const FILM = "ink402-promo";
 const LARGEST_SIDE = 2048;
 /** What the server says when the photo never left the seller's browser. */
 const IN_BROWSER = "browser";
+/** One of each size that was ever sold. The field note is as large as the recipe. */
 const PICTURES = [
   "/showcase/recipe-sheet.webp",
+  "/showcase/frost.jpg",
   "/showcase/photo.jpg",
   "/showcase/summit.jpg",
 ] as const;

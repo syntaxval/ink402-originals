@@ -60,10 +60,10 @@ export function Advanced({
         <Blocks />
         <p>
           The ID takes 64 blocks, and 16 more hold a checksum. That's a tile of 80 by 64 pixels, and
-          it repeats across the picture. There are 540 of them in the big photo of the Matterhorn.
-          To read it, all the repeats vote on every bit. After a crop nobody knows where the blocks
-          start, so the reader tries all 64 positions of the grid and all 80 places in the tile
-          until the checksum fits.
+          it repeats across the picture. There are 540 of them in the photo of the frost. To read
+          it, all the repeats vote on every bit. After a crop nobody knows where the blocks start,
+          so the reader tries all 64 positions of the grid and all 80 places in the tile until the
+          checksum fits.
         </p>
         <BreakIt />
         <p>
@@ -239,7 +239,7 @@ const BUDGET = 100;
 const PER_PAYMENT = 60;
 const WISHES = [
   { name: "Some data", cents: 5 },
-  { name: "The film", cents: 25 },
+  { name: "A poster", cents: 25 },
   { name: "A photo", cents: 50 },
   { name: "A boat", cents: 9900 },
 ];

@@ -11,14 +11,16 @@ import {
   Maximize2,
   Play,
   ShieldCheck,
+  Tag,
   Unlock,
 } from "lucide-react";
 import { useState } from "react";
-import { downloadUnlockedItem, formatUsd, getEffectiveTipUsdc } from "../lib/format.js";
+import { downloadUnlockedItem, formatUsd, getEffectiveTipUsdc, isOnPaper } from "../lib/format.js";
 import type { EnglishAuctionState, UnlockResult, UnlockStage } from "../lib/x402-client.js";
 import { SHOWCASE } from "../showcase/mode.js";
 import { UnlockCardProgress } from "./DelightProgress.js";
 import { KindIcon } from "./KindIcon.js";
+import { PayWhatYouWant, PriceDropPanel } from "./PriceStyles.js";
 
 export interface CatalogCardProps {
   item: CatalogItemPreview;
@@ -74,28 +76,6 @@ export function CatalogCard({
       ? calculateCurrentPriceUsdc(item.pricing, new Date(nowMs))
       : item.currentPriceUsdc;
 
-  let dutchNote: string | null = null;
-  if (item.pricing.type === "dutch" && !unlocked) {
-    const atFloor = Number(livePriceUsdc) <= Number(item.pricing.floorPriceUsdc);
-    if (atFloor) {
-      dutchNote = `Lowest price reached · ${formatUsd(item.pricing.floorPriceUsdc)}`;
-    } else {
-      const intervalSec = item.pricing.intervalSeconds ?? 3600;
-      const elapsedSec = Math.max(
-        0,
-        Math.floor((nowMs - new Date(item.pricing.startedAtIso).getTime()) / 1000),
-      );
-      const remSec = intervalSec - (elapsedSec % intervalSec);
-      const remLabel =
-        remSec >= 3600
-          ? `${Math.ceil(remSec / 60)}m`
-          : remSec >= 60
-            ? `${Math.floor(remSec / 60)}m ${remSec % 60}s`
-            : `${remSec}s`;
-      dutchNote = `Drops ${formatUsd(item.pricing.dropPerHourUsdc)} in ${remLabel}`;
-    }
-  }
-
   const previewImage =
     typeof item.previewPayload.previewDataUri === "string"
       ? item.previewPayload.previewDataUri
@@ -106,8 +86,7 @@ export function CatalogCard({
   const effectiveTip = getEffectiveTipUsdc(item, tipMap);
   const tipNumber = Number(effectiveTip);
   const totalWithTip = Number(livePriceUsdc) + (Number.isFinite(tipNumber) ? tipNumber : 0);
-  const showTipPicker =
-    tipOpen !== undefined ? tipOpen : item.pricing.type === "pwyw" || tipNumber > 0;
+  const showTipPicker = tipOpen ?? tipNumber > 0;
   const showReceipt = devMode || receiptOpen;
 
   return (
@@ -134,14 +113,6 @@ export function CatalogCard({
           </span>
         )}
 
-        {/* Live Dutch Price-Drop Pill */}
-        {dutchNote && !unlocked && (
-          <span className="pointer-events-none absolute bottom-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-slate-950/80 px-2.5 py-1 font-mono text-[11px] font-medium text-amber-200 backdrop-blur-md">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-            {dutchNote}
-          </span>
-        )}
-
         {/* Live Unlocking Shimmer Overlay on Media Stage */}
         {isUnlockingThis && !unlocked && (
           <div
@@ -163,7 +134,7 @@ export function CatalogCard({
             aria-label={`Open ${item.title} in viewer`}
             className="group/stage relative block h-full w-full cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           >
-            {item.kind === "recipe" && unlocked.mediaUrl ? (
+            {isOnPaper(item, unlocked) ? (
               <img
                 src={previewImage ?? unlocked.mediaUrl}
                 alt={item.title}
@@ -393,7 +364,7 @@ export function CatalogCard({
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
                     <Gavel className="h-3.5 w-3.5" />
-                    1-of-1 Exclusive
+                    1-of-1 auction
                   </span>
                   <span className="font-mono font-medium text-amber-200 tabular-nums">
                     {auction?.settled ? "Settled" : isEnded ? "Ended" : `${timeLeft(remSec)} left`}
@@ -491,16 +462,23 @@ export function CatalogCard({
           })()
         ) : (
           <div className="mt-5 space-y-3">
+            {item.pricing.type === "dutch" && !isOwned && (
+              <PriceDropPanel rule={item.pricing} nowMs={nowMs} />
+            )}
             {/* Progressive Disclosure Tip Bar */}
             {(!isOwned || item.accessMode === "pay_per_call") &&
-              (showTipPicker ? (
+              (item.pricing.type === "pwyw" ? (
+                <PayWhatYouWant
+                  item={item}
+                  tip={tipNumber}
+                  onTipChange={(tip) => onTipChange(item.slug, tip)}
+                />
+              ) : showTipPicker ? (
                 <div className="space-y-2 rounded-2xl border border-slate-800/90 bg-slate-950/70 p-3">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="inline-flex items-center gap-1 font-medium text-rose-300">
                       <Heart className="h-3 w-3" />
-                      {item.pricing.type === "pwyw"
-                        ? `Pay what you want · min ${formatUsd(item.currentPriceUsdc)}`
-                        : "Add a tip · 100% to creator"}
+                      Add a tip · 100% to creator
                     </span>
                     <button
                       type="button"
@@ -546,7 +524,17 @@ export function CatalogCard({
                   </div>
                 </div>
               ) : (
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                    {item.pricing.type === "fixed" && (
+                      <>
+                        <Tag className="h-3 w-3" />
+                        {item.accessMode === "pay_per_call"
+                          ? "Fixed price per request"
+                          : "Fixed price"}
+                      </>
+                    )}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setTipOpen(true)}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { atomicUnitsToUsdc, calculateCurrentPriceUsdc, usdcToAtomicUnits } from "./schemas.js";
+import {
+  atomicUnitsToUsdc,
+  calculateCurrentPriceUsdc,
+  recentPricesUsdc,
+  usdcToAtomicUnits,
+} from "./schemas.js";
 
 describe("USDC atomic unit conversion", () => {
   it("converts decimal USDC strings into 7-decimal Stellar atomic units", () => {
@@ -34,5 +39,31 @@ describe("calculateCurrentPriceUsdc", () => {
     expect(calculateCurrentPriceUsdc(rule, new Date("2026-12-04T12:30:00.000Z"))).toBe("10.00");
     expect(calculateCurrentPriceUsdc(rule, new Date("2026-12-04T14:00:00.000Z"))).toBe("6.00");
     expect(calculateCurrentPriceUsdc(rule, new Date("2026-12-04T23:00:00.000Z"))).toBe("1.00");
+  });
+});
+
+describe("a price drop that starts over", () => {
+  const rule = {
+    type: "dutch" as const,
+    startPriceUsdc: "1.00",
+    floorPriceUsdc: "0.10",
+    dropPerHourUsdc: "0.10",
+    intervalSeconds: 60,
+    repeatsEverySeconds: 600,
+    startedAtIso: "2026-12-31T00:00:00.000Z",
+  };
+  const at = (time: string) => new Date(`2026-12-31T${time}.000Z`);
+
+  it("falls to the lowest price and goes back to the start", () => {
+    expect(calculateCurrentPriceUsdc(rule, at("05:00:59"))).toBe("1.00");
+    expect(calculateCurrentPriceUsdc(rule, at("05:03:00"))).toBe("0.70");
+    expect(calculateCurrentPriceUsdc(rule, at("05:09:59"))).toBe("0.10");
+    expect(calculateCurrentPriceUsdc(rule, at("05:10:00"))).toBe("1.00");
+  });
+
+  it("remembers the prices of the last two minutes", () => {
+    expect(recentPricesUsdc(rule, at("05:03:01"))).toEqual(["0.70", "0.80", "0.90"]);
+    expect(recentPricesUsdc(rule, at("05:10:30"))).toEqual(["1.00", "0.10", "0.20"]);
+    expect(recentPricesUsdc({ type: "fixed", priceUsdc: "0.50" })).toEqual(["0.50"]);
   });
 });
