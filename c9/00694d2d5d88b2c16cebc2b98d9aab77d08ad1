@@ -1,0 +1,117 @@
+apps/web/src/components/Ink402Logo.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 23-25,63-66
+apps/web/src/showcase/picture-worker.ts
+  s_73cb58f208b61f::t_2ea4941584d3d5 5-22
+apps/web/src/components/DevicesModal.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 359
+apps/web/src/lib/wallet-storage.ts
+  s_73cb58f208b61f::t_4d9444473b4b5a 13
+apps/web/src/components/HardwareVaultDrawer.tsx
+  s_73cb58f208b61f::t_a10f09c5d22300 86-88,95,99
+apps/web/src/components/DevInspectorDrawer.tsx
+  s_73cb58f208b61f::t_a10f09c5d22300 67,81
+apps/web/src/index.css
+  s_73cb58f208b61f::t_58cb930d99596f 18-19
+  s_73cb58f208b61f::t_a10f09c5d22300 211-268
+  s_73cb58f208b61f::t_4d9444473b4b5a 4-17,20-36,39-79,86-87,134-135
+  s_73cb58f208b61f::t_1c24bf64542179 3,37-38,210
+apps/web/src/components/about/about.css
+  s_73cb58f208b61f::t_29f34fe0cddf1b 1-435,437-497,499-886,896-980
+  s_73cb58f208b61f::t_ce5331bcc24350 436
+  s_73cb58f208b61f::t_1fea62313f6afb 498,887-895
+apps/web/src/components/about/AboutPage.tsx
+  s_73cb58f208b61f::t_29f34fe0cddf1b 1-193,195-301
+  s_73cb58f208b61f::t_1fea62313f6afb 194
+apps/web/src/components/about/Advanced.tsx
+  s_73cb58f208b61f::t_1fea62313f6afb 77,97-98,123,128,135-138
+  s_73cb58f208b61f::t_3b0da0d365657a 189
+  s_73cb58f208b61f::t_29f34fe0cddf1b 1-76,78-96,99-122,124-127,129-134,139-188,190-320
+apps/web/src/components/DiscoverHero.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 124,135
+apps/web/src/lib/theme.test.ts
+  s_73cb58f208b61f::t_4d9444473b4b5a 1-15
+biome.json
+  s_73cb58f208b61f::t_ce5331bcc24350 38-43
+  s_73cb58f208b61f::t_58cb930d99596f 24-28
+  s_73cb58f208b61f::t_92fe4aca17a82d 34-37,44-45
+apps/web/src/components/PairDevicePage.tsx
+  s_73cb58f208b61f::t_a10f09c5d22300 192
+apps/api/src/stellar-testnet.ts
+  s_73cb58f208b61f::t_a10f09c5d22300 1886,1899,1912,1925
+apps/api/src/catalog.ts
+  s_73cb58f208b61f::t_a10f09c5d22300 22,27,79
+apps/mcp/src/client.test.ts
+  s_73cb58f208b61f::t_a10f09c5d22300 31
+apps/web/src/components/CatalogCard.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 116,589
+apps/web/src/components/RecoverWalletModal.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 108
+apps/web/index.html
+  s_73cb58f208b61f::t_4d9444473b4b5a 2,10-18
+  s_73cb58f208b61f::t_a10f09c5d22300 19
+apps/web/src/showcase/picture.ts
+  s_73cb58f208b61f::t_29f34fe0cddf1b 131
+  s_73cb58f208b61f::t_2ea4941584d3d5 93-130,132-141
+apps/web/src/components/Navbar.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 29,508
+  s_73cb58f208b61f::t_a10f09c5d22300 181
+  s_73cb58f208b61f::t_29f34fe0cddf1b 6,32,120,158-170
+  s_73cb58f208b61f::t_59a019b9328d73 509
+apps/web/src/components/ThemeSwitch.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 1-53
+apps/web/src/showcase/watermark.ts
+  s_73cb58f208b61f::t_2ea4941584d3d5 31
+apps/web/src/components/ShowcaseNote.tsx
+  s_73cb58f208b61f::t_29f34fe0cddf1b 16-20,25
+  s_73cb58f208b61f::t_29525cb22db4c5 15
+apps/web/src/lib/x402-client.ts
+  s_73cb58f208b61f::t_a10f09c5d22300 642,1185
+apps/web/src/components/MediaLightboxModal.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 41
+apps/web/src/lib/theme.ts
+  s_73cb58f208b61f::t_4d9444473b4b5a 1-34
+apps/web/src/showcase/pictures.ts
+  s_73cb58f208b61f::t_2ea4941584d3d5 46-47
+apps/api/src/scripts/wipe-drops.ts
+  s_73cb58f208b61f::t_a10f09c5d22300 270
+apps/web/src/lib/use-about.ts
+  s_73cb58f208b61f::t_2ea4941584d3d5 1-26
+apps/web/src/components/about/marks.tsx
+  s_73cb58f208b61f::t_2ea4941584d3d5 1-301,308-311
+  s_73cb58f208b61f::t_29f34fe0cddf1b 302-307
+apps/web/src/components/CreatorStudio.tsx
+  s_73cb58f208b61f::t_a10f09c5d22300 266,281,545,960-961
+  s_73cb58f208b61f::t_4d9444473b4b5a 585
+apps/api/src/app.ts
+  s_73cb58f208b61f::t_a10f09c5d22300 251,257-261,266
+apps/web/src/components/about/diagrams.tsx
+  s_73cb58f208b61f::t_2ea4941584d3d5 1-75,77-393,395-405,410-432
+  s_73cb58f208b61f::t_1fea62313f6afb 76
+  s_73cb58f208b61f::t_29f34fe0cddf1b 394,406-409
+README.md
+  s_73cb58f208b61f::t_1fea62313f6afb 55-56
+  s_73cb58f208b61f::t_fb719788d65d41 57-58
+apps/web/vite.config.ts
+  s_73cb58f208b61f::t_4d9444473b4b5a 7-8
+apps/web/src/App.tsx
+  s_73cb58f208b61f::t_a10f09c5d22300 976,1055,1081
+  s_73cb58f208b61f::t_29f34fe0cddf1b 13,36,85-88,166,852-856,956-973,975
+apps/web/src/components/AccountModal.tsx
+  s_73cb58f208b61f::t_4d9444473b4b5a 118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c900694d2d5d88b2c16cebc2b98d9aab77d08ad1",
+  "prompts": {},
+  "sessions": {
+    "s_73cb58f208b61f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f122697-fd02-48ad-a555-80d30b038155",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "syntaxval <29269124+syntaxval@users.noreply.github.com>"
+    }
+  }
+}
