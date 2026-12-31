@@ -1,0 +1,97 @@
+apps/api/src/worker.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 31
+packages/shared/src/schemas.test.ts
+  s_73cb58f208b61f::t_5d7428c9e7e117 2-7,44-68
+  s_73cb58f208b61f::t_2cd1763ea93a00 69
+apps/web/src/index.css
+  s_73cb58f208b61f::t_1efbebb6d4e395 312
+apps/api/src/cloudflare/platform.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 8,48
+apps/web/content/field-note.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 234
+  s_73cb58f208b61f::t_5d7428c9e7e117 197
+  s_73cb58f208b61f::t_7d31812a53e438 1-196,198-233,235-254
+apps/api/src/cloudflare/shop.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 3-5,27-41,58-62,64-65,67,135-155,195-213,215-219,222-230
+  s_73cb58f208b61f::t_5d7428c9e7e117 76-84,94-114
+  s_73cb58f208b61f::t_0d8630d328a12c 214
+  s_73cb58f208b61f::t_7b18f4cf023778 115
+apps/web/src/components/MediaLightboxModal.tsx
+  s_73cb58f208b61f::t_1efbebb6d4e395 96
+  s_73cb58f208b61f::t_cde8102a1b6883 4,93-95,97-99
+apps/web/src/showcase/LeakGame.tsx
+  s_73cb58f208b61f::t_cde8102a1b6883 17,19
+apps/web/src/components/PriceStyles.tsx
+  s_73cb58f208b61f::t_5d7428c9e7e117 1-125
+apps/api/src/stellar-testnet.ts
+  s_73cb58f208b61f::t_5d7428c9e7e117 1411-1412,1462-1463,1499,2336-2337,2401-2402,2424,2479-2480,2502,2550-2555,2558,2568
+apps/api/src/platform.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 38-39
+apps/api/src/scripts/check-demo.ts
+  s_73cb58f208b61f::t_0d8630d328a12c 296-311,313
+  s_73cb58f208b61f::t_5d7428c9e7e117 316-333,405-410
+  s_73cb58f208b61f::t_cde8102a1b6883 166,262,273-274,294
+  s_73cb58f208b61f::t_d4a3c9f13d8809 314-315
+apps/web/src/components/about/AboutPage.tsx
+  s_73cb58f208b61f::t_0d8630d328a12c 250
+apps/api/src/cloudflare/fees.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 1-25,30-35
+  s_73cb58f208b61f::t_0d8630d328a12c 26-29
+apps/web/src/showcase/signing.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 20,23
+apps/api/src/app.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 707-714,752,764,798
+  s_73cb58f208b61f::t_5d7428c9e7e117 12,705,725,734
+  s_73cb58f208b61f::t_0543abf6228655 706
+apps/web/content/recipe.html
+  s_73cb58f208b61f::t_7d31812a53e438 9,13,15,20-21
+  s_73cb58f208b61f::t_cde8102a1b6883 22
+apps/web/src/components/KindIcon.tsx
+  s_73cb58f208b61f::t_cde8102a1b6883 2,6
+packages/shared/src/schemas.ts
+  s_73cb58f208b61f::t_5d7428c9e7e117 21-22,210-213,221-234
+  s_73cb58f208b61f::t_6b0660fcc9e68b 235
+apps/web/content/recipe.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 247
+  s_73cb58f208b61f::t_0d8630d328a12c 223-227
+  s_73cb58f208b61f::t_7d31812a53e438 37,40,89,170-176,222,229
+apps/web/src/components/CatalogCard.tsx
+  s_73cb58f208b61f::t_cde8102a1b6883 18,137
+  s_73cb58f208b61f::t_5d7428c9e7e117 14,23,89,367,465-467,470-476,481,527-537
+apps/web/src/showcase/regulars.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 16
+apps/api/src/cloudflare/demo.test.ts
+  s_73cb58f208b61f::t_0d8630d328a12c 5,8,76-100,146-162
+  s_73cb58f208b61f::t_30a0aa3721b87d 163-164
+apps/web/src/components/about/Advanced.tsx
+  s_73cb58f208b61f::t_0d8630d328a12c 63-66
+  s_73cb58f208b61f::t_5d7428c9e7e117 242
+README.md
+  s_73cb58f208b61f::t_5d7428c9e7e117 44,54-55
+  s_73cb58f208b61f::t_0d8630d328a12c 53,64,125,186,189-191,214
+  s_73cb58f208b61f::t_37358c382ab597 63
+apps/web/content/photo.py
+  s_73cb58f208b61f::t_7d31812a53e438 4,14-15,19,22
+apps/web/src/lib/format.ts
+  s_73cb58f208b61f::t_cde8102a1b6883 59-62,73
+apps/web/src/components/RecipePaper.tsx
+  s_73cb58f208b61f::t_0d8630d328a12c 57
+  s_73cb58f208b61f::t_1efbebb6d4e395 1,10,17-18,49
+  s_73cb58f208b61f::t_cde8102a1b6883 3,6,9,15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74a4d65332b2044ebdee58a5b3fa6411647c3277",
+  "prompts": {},
+  "sessions": {
+    "s_73cb58f208b61f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f122697-fd02-48ad-a555-80d30b038155",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "syntaxval <29269124+syntaxval@users.noreply.github.com>"
+    }
+  }
+}
