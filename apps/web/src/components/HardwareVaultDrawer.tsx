@@ -78,25 +78,25 @@ export function HardwareVaultDrawer({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
-
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Hardware and agent vault"
-      className="fixed inset-0 z-50 flex justify-end"
+      data-open={open}
+      inert={!open}
+      className="drawer-side fixed inset-0 z-50 flex justify-end overflow-hidden"
     >
       {/* Backdrop */}
       <button
         type="button"
         aria-label="Close drawer"
         onClick={onClose}
-        className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm"
+        className="drawer-scrim fixed inset-0 bg-scrim/70 backdrop-blur-sm"
       />
 
       {/* Slide-Over Panel */}
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-slate-950 shadow-2xl">
+      <aside className="drawer-panel relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-slate-950 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">

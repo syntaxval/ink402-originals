@@ -639,7 +639,7 @@ export async function recoverPasskeyWalletWithCard(params: {
   }
   if (!StrKey.isValidEd25519SecretSeed(secret)) {
     throw new Error(
-      "Invalid Recovery Secret Key — StrKey CRC-16 checksum failed. Please check for typos.",
+      "Invalid Recovery Secret Key. The StrKey CRC-16 checksum failed. Please check for typos.",
     );
   }
 
@@ -1182,7 +1182,7 @@ export async function unlockItemWithX402(params: {
       timestamp: now(),
       step: `GET /api/items/${slug} (Entitlement Reused)`,
       status: 200,
-      summary: "Unlocked instantly via X-Entitlement-Token — zero double charge!",
+      summary: "Unlocked instantly via X-Entitlement-Token, with no second charge",
     });
     return data;
   }

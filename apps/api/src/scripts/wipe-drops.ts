@@ -267,7 +267,7 @@ async function main() {
       !opts.includeDemo;
 
     if (nothingToDo) {
-      console.log("Nothing to wipe — workspace is already clean.");
+      console.log("Nothing to wipe, workspace is already clean.");
       return;
     }
 

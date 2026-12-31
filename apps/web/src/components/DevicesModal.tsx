@@ -356,7 +356,7 @@ export function DevicesModal({
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby={titleId}
-      className="m-auto w-[calc(100%-1.5rem)] max-w-xl rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
+      className="m-auto w-[calc(100%-1.5rem)] max-w-xl rounded-3xl border border-slate-800 bg-slate-950 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop:bg-scrim/75 backdrop:backdrop-blur-sm [&:not([open])]:hidden"
       style={{ overscrollBehavior: "contain" }}
     >
       <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4">

@@ -2,8 +2,24 @@ import * as picture from "./picture.js";
 
 export type Work = typeof picture;
 
-const { leakPicture, measurePicture, prepareForSale, signPicture, tracePicture } = picture;
-const work = { leakPicture, measurePicture, prepareForSale, signPicture, tracePicture };
+const {
+  damagePicture,
+  leakPicture,
+  measurePicture,
+  prepareForSale,
+  showMark,
+  signPicture,
+  tracePicture,
+} = picture;
+const work = {
+  damagePicture,
+  leakPicture,
+  measurePicture,
+  prepareForSale,
+  showMark,
+  signPicture,
+  tracePicture,
+};
 
 self.addEventListener("message", async ({ data: { id, name, input } }) => {
   try {

@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
   activeTab: "ink402_active_tab",
   studioSection: "ink402_studio_section",
   categoryFilter: "ink402_category_filter",
+  theme: "ink402_theme",
 } as const;
 
 export interface PersistedLedgerMeta {

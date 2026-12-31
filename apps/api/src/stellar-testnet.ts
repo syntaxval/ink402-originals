@@ -1883,7 +1883,7 @@ export class StellarTestnetRelayer {
         feeBps: init.splitterFeeBps,
         creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
         feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
-        escalationReason: "No active on-chain BudgetVault policy — approve with Ledger",
+        escalationReason: "No active on-chain BudgetVault policy. Approve one with your Ledger.",
       };
     }
     if (policy.isExpired) {
@@ -1896,7 +1896,7 @@ export class StellarTestnetRelayer {
         feeBps: init.splitterFeeBps,
         creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
         feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
-        escalationReason: "Agent budget expired on-chain — renew or approve with Ledger",
+        escalationReason: "Agent budget expired on-chain. Renew it with your Ledger.",
       };
     }
     if (totalAtomic > BigInt(usdcToAtomicUnits(policy.perTxCapUsdc))) {
@@ -1909,7 +1909,7 @@ export class StellarTestnetRelayer {
         feeBps: init.splitterFeeBps,
         creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
         feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
-        escalationReason: `Price (${atomicUnitsToUsdc(totalAtomic)} USDC) exceeds Agent per-tx cap (${policy.perTxCapUsdc} USDC) — Ledger hardware approval required`,
+        escalationReason: `Price (${atomicUnitsToUsdc(totalAtomic)} USDC) exceeds Agent per-tx cap (${policy.perTxCapUsdc} USDC). Ledger hardware approval required`,
       };
     }
     if (totalAtomic > BigInt(usdcToAtomicUnits(policy.remainingUsdc))) {
@@ -1922,7 +1922,7 @@ export class StellarTestnetRelayer {
         feeBps: init.splitterFeeBps,
         creatorAmountUsdc: atomicUnitsToUsdc(creatorAtomic),
         feeAmountUsdc: atomicUnitsToUsdc(feeAtomic),
-        escalationReason: `Price exceeds remaining Agent budget (${policy.remainingUsdc} USDC) — Ledger hardware approval required`,
+        escalationReason: `Price exceeds remaining Agent budget (${policy.remainingUsdc} USDC). Ledger hardware approval required`,
       };
     }
 

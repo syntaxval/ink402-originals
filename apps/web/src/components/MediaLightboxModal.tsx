@@ -38,7 +38,7 @@ export function MediaLightboxModal({ item, unlocked, onClose }: MediaLightboxMod
       role="dialog"
       aria-modal="true"
       aria-label={item.title}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="scheme-dark fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
     >
       <button
         type="button"

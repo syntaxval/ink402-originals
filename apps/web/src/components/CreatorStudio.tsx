@@ -263,7 +263,7 @@ export function CreatorStudio({
           <div className="font-semibold text-slate-200">Creator Economics</div>
           <p className="leading-relaxed">
             You keep <strong className="text-emerald-300">98%</strong> of every sale and{" "}
-            <strong className="text-rose-300">100%</strong> of fan tips — settled directly to your
+            <strong className="text-rose-300">100%</strong> of fan tips, settled directly to your
             wallet.
           </p>
         </div>
@@ -278,7 +278,7 @@ export function CreatorStudio({
                   Your Drops &amp; Earnings
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Private analytics from your store — item titles stay hidden on-chain.
+                  Private analytics from your store. Item titles stay hidden on-chain.
                 </p>
               </div>
               <button
@@ -542,7 +542,7 @@ export function CreatorStudio({
                             >
                               {drop.pricing.type === "pwyw"
                                 ? "Minimum Price ($)"
-                                : "Price ($) — applies to future buyers"}
+                                : "Price ($), for future buyers"}
                             </label>
                             <input
                               id={`edit-price-${drop.slug}`}
@@ -582,7 +582,7 @@ export function CreatorStudio({
                               <button
                                 type="submit"
                                 disabled={updateStudioItemMutation.isPending}
-                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-white disabled:opacity-60"
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-cta px-3.5 py-1.5 text-xs font-semibold text-cta-ink hover:bg-cta-hover disabled:opacity-60"
                               >
                                 {updateStudioItemMutation.isPending && (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -957,8 +957,8 @@ export function CreatorStudio({
               </p>
             ) : (
               <p className="mb-4 text-xs text-slate-400">
-                Drop any unlocked Photo (PNG/JPEG), Video (MP4/MOV/WebM), or Audio (WAV/MP3/M4A) —
-                even after re-exporting or stripping metadata — to extract the hidden 64-bit
+                Drop any unlocked Photo (PNG/JPEG), Video (MP4/MOV/WebM), or Audio (WAV/MP3/M4A),
+                even after re-exporting or stripping metadata, to extract the hidden 64-bit
                 watermark and trace it back to the buyer&apos;s Stellar transaction.
               </p>
             )}

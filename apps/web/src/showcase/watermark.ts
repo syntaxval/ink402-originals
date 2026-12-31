@@ -28,7 +28,7 @@ const wave = (frequency: number, at: number) =>
   0.5 * Math.cos(((2 * at + 1) * frequency * Math.PI) / 16);
 
 /** The dot product of a block with this is DCT coefficient (2, 3) minus coefficient (3, 2). */
-const PATTERN = Float32Array.from({ length: 64 }, (_, i) => {
+export const PATTERN = Float32Array.from({ length: 64 }, (_, i) => {
   const y = i >> 3;
   const x = i & 7;
   return wave(2, y) * wave(3, x) - wave(3, y) * wave(2, x);

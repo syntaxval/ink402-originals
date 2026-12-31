@@ -19,12 +19,12 @@ const BANANA_CAKE_CONTENT = `# The Legendary Brown-Butter Banana Cake
 ## Secret Technique
 1. **Brown 115g unsalted butter** until nutty amber and cool for 8 minutes before mixing.
 2. **Roast 4 overripe bananas** (in peels!) at 180°C for 12 minutes to caramelize their sugars before mashing.
-3. Fold in **120g full-fat sour cream**, **150g dark brown sugar**, **2 room-temp eggs**, **2 tsp vanilla paste**, and **1 tsp espresso powder** (you won't taste coffee — it deepens the caramel!).
+3. Fold in **120g full-fat sour cream**, **150g dark brown sugar**, **2 room-temp eggs**, **2 tsp vanilla paste**, and **1 tsp espresso powder** (you won't taste coffee, it deepens the caramel!).
 4. Whisk dry: **240g AP flour**, **1 tsp baking soda**, **¾ tsp kosher salt**, **½ tsp freshly grated nutmeg**. Fold gently just until no streaks remain.
 5. Bake at **175°C** in a buttered 9x13 pan for 35–38 minutes.
 6. Top with **Whipped Maple Cream Cheese Frosting** (225g cream cheese, 60g browned butter, 3 tbsp pure maple syrup, 180g powdered sugar, pinch of flaky sea salt).
 
-*Licensed via ink402 on Stellar — happy baking!*
+*Licensed via ink402 on Stellar. Happy baking!*
 `;
 
 const STELLAR_DEX_DATASET = JSON.stringify(
@@ -76,7 +76,7 @@ export const DEMO_CATALOG: SeededCatalogItem[] = [
     id: "item-alpine-dawn",
     slug: "alpine-dawn-photo",
     title: "First Light Over Matterhorn (Editorial Master PNG)",
-    creatorName: "Lukas Novak — Photojournalist",
+    creatorName: "Lukas Novak, photojournalist",
     creatorAddress: DEMO_CREATOR_PHOTO,
     kind: "photo",
     accessMode: "unlock_once",

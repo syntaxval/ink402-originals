@@ -90,3 +90,52 @@ export async function tracePicture(
   }
   return best;
 }
+
+/**
+ * A part of a picture, and what signing changes in it. The second one is black, and brighter where a
+ * pixel changed more.
+ */
+export async function showMark(
+  source: Blob | string,
+  autographId: string,
+  color: readonly [number, number, number],
+  { x, y, width, height }: { x: number; y: number; width: number; height: number },
+): Promise<{ plain: Blob; mark: Blob }> {
+  const picture = await openPicture(source);
+  const [, g] = canvasOf(picture.width, picture.height);
+  g.drawImage(picture, 0, 0);
+  const before = g.getImageData(0, 0, picture.width, picture.height);
+  const after = g.getImageData(0, 0, picture.width, picture.height);
+  embedMark(after, autographId);
+  for (let p = 0; p < after.data.length; p += 4) {
+    const change = Math.abs((after.data[p + 1] as number) - (before.data[p + 1] as number));
+    const light = Math.min(1, 0.07 + change / 9);
+    for (let c = 0; c < 3; c++) after.data[p + c] = (color[c] as number) * light;
+  }
+  const [part, h] = canvasOf(width, height);
+  h.putImageData(before, -x, -y);
+  const plain = await part.convertToBlob();
+  h.putImageData(after, -x, -y);
+  return { plain, mark: await part.convertToBlob() };
+}
+
+export interface Damage {
+  /** How much of each side is cut off, together with the opposite side. 0 to 1. */
+  cut: number;
+  /** 0 to 1. */
+  scale: number;
+  /** Of the JPEG, 0 to 1. */
+  quality: number;
+}
+
+export async function damagePicture(signed: Blob, { cut, scale, quality }: Damage): Promise<Blob> {
+  const picture = await createImageBitmap(signed);
+  const width = picture.width * (1 - cut);
+  const height = picture.height * (1 - cut);
+  // Three and five pixels off the grid of the blocks, because nobody crops along it.
+  const left = cut && Math.round((picture.width - width) / 16) * 8 + 3;
+  const top = cut && Math.round((picture.height - height) / 16) * 8 + 5;
+  const [canvas, g] = canvasOf(Math.round(width * scale), Math.round(height * scale));
+  g.drawImage(picture, left, top, width, height, 0, 0, canvas.width, canvas.height);
+  return canvas.convertToBlob({ type: "image/jpeg", quality });
+}

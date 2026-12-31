@@ -121,7 +121,7 @@ export function DiscoverHero({
                   isActive
                     ? isLibrary
                       ? "bg-emerald-400 text-slate-950 shadow-sm"
-                      : "bg-slate-100 text-slate-950 shadow-sm"
+                      : "bg-cta text-cta-ink shadow-sm"
                     : isLibrary && count > 0
                       ? "border border-emerald-500/35 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/60"
                       : "border border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700 hover:text-slate-100"
@@ -132,7 +132,7 @@ export function DiscoverHero({
                   <span
                     className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
                       isActive
-                        ? "bg-slate-950/15 text-slate-900"
+                        ? "bg-current/15"
                         : isLibrary && count > 0
                           ? "text-emerald-300"
                           : "text-slate-500"

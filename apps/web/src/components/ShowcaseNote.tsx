@@ -13,10 +13,16 @@ export function ShowcaseNote() {
         Accounts, payments and signatures are real. The money is test money, worth nothing.
       </p>
       <a
+        href="#about"
+        className="font-medium text-amber-300 underline-offset-2 hover:underline sm:ml-auto"
+      >
+        What is this?
+      </a>
+      <a
         href={SOURCE_URL}
         target="_blank"
         rel="noreferrer"
-        className="font-medium text-amber-300 underline-offset-2 hover:underline sm:ml-auto"
+        className="font-medium text-amber-300 underline-offset-2 hover:underline"
       >
         Source on GitHub
       </a>

@@ -52,6 +52,10 @@ The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev).
 - **A Ledger** works in Chrome and Edge. It can pay, and it can give an AI agent a budget.
 - **An auction** starts every ten minutes. If somebody outbids you, the contract sends your money back in the same transaction.
 
+[What is this?](https://ink402-originals.pages.dev/#about) tells the whole story with pictures, and its [advanced part](https://ink402-originals.pages.dev/#about/advanced) lets you damage a signed photo and see if the ID survives.
+
+It has a day and a night theme. The page follows your system until you pick one in the header.
+
 <p align="center">
   <img src="docs/images/shop.webp" alt="The shop with a film, a folded recipe and a blurred photo of the Matterhorn." width="100%">
   <br><sub>The recipe is a sheet of paper, folded like a letter. It opens when you do.</sub>

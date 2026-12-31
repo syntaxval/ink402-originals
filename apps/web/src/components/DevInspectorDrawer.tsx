@@ -64,7 +64,7 @@ export function DevInspectorDrawer({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="fixed inset-x-0 bottom-0 top-auto z-40 m-0 max-h-[55vh] w-full max-w-none border-0 border-t border-violet-500/30 bg-slate-950/95 p-0 text-slate-100 shadow-2xl shadow-black/80 backdrop-blur-xl [&:not([open])]:hidden"
+      className="drawer-bottom fixed inset-x-0 bottom-0 top-auto z-40 m-0 max-h-[55vh] w-full max-w-none border-0 border-t-2 border-violet-400/70 bg-slate-950 p-0 text-slate-100"
     >
       <div className="mx-auto flex max-h-[55vh] max-w-6xl flex-col px-6 py-4">
         {/* Drawer Header */}
@@ -78,7 +78,7 @@ export function DevInspectorDrawer({
                 Developer Inspector · HTTP 402 &amp; Soroban Contracts
               </h2>
               <p className="text-[11px] text-slate-400">
-                Non-blocking drawer — keep unlocking or bidding above while traces stream in
+                Keep unlocking or bidding above. New requests show up here.
               </p>
             </div>
           </div>

@@ -28,7 +28,7 @@ describe("Ink402AgentClient (MCP)", () => {
             accessMode: "pay_per_call",
             mode: "testnet_live",
             escalationReason:
-              "Price (1.00 USDC) exceeds Agent per-tx cap (0.60 USDC) — Ledger hardware approval required",
+              "Price (1.00 USDC) exceeds Agent per-tx cap (0.60 USDC). Ledger hardware approval required",
           },
         },
       ],

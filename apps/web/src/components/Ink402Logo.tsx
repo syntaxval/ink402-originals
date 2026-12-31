@@ -20,9 +20,9 @@ export function Ink402Logo({ className = "h-8 w-8" }: Ink402LogoProps) {
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fde047" />
-          <stop offset="40%" stopColor="#fbbf24" />
-          <stop offset="100%" stopColor="#f59e0b" />
+          <stop offset="0%" style={{ stopColor: "light-dark(#d97706, #fde047)" }} />
+          <stop offset="40%" style={{ stopColor: "light-dark(#c2620a, #fbbf24)" }} />
+          <stop offset="100%" style={{ stopColor: "light-dark(#b45309, #f59e0b)" }} />
         </linearGradient>
       </defs>
       <g
@@ -60,10 +60,10 @@ export function Ink402Wordmark({ className = "h-8 w-auto" }: Ink402LogoProps) {
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="35%" stopColor="#fbbf24" />
-          <stop offset="78%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#b45309" />
+          <stop offset="0%" style={{ stopColor: "light-dark(#e08a0b, #fef08a)" }} />
+          <stop offset="35%" style={{ stopColor: "light-dark(#c2620a, #fbbf24)" }} />
+          <stop offset="78%" style={{ stopColor: "light-dark(#b45309, #f59e0b)" }} />
+          <stop offset="100%" style={{ stopColor: "light-dark(#8a3c08, #b45309)" }} />
         </linearGradient>
         <filter id={filterId} x="-8%" y="-12%" width="116%" height="130%">
           <feDropShadow dx="0" dy="4" stdDeviation="5" floodColor="#f59e0b" floodOpacity="0.28" />

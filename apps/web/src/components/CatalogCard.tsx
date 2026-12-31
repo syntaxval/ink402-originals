@@ -113,7 +113,7 @@ export function CatalogCard({
   return (
     <article className="group flex flex-col overflow-hidden rounded-3xl border border-slate-800/80 bg-slate-900/50 shadow-lg shadow-black/25 transition duration-300 hover:-translate-y-0.5 hover:border-slate-700/90 hover:bg-slate-900/75 hover:shadow-xl hover:shadow-black/40">
       {/* Visual-First Edge-to-Edge Media Stage */}
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-950">
+      <div className="scheme-dark relative aspect-[16/10] w-full overflow-hidden bg-slate-950">
         {/* Top-Left Category Glass Pill */}
         <span className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium capitalize text-slate-200 backdrop-blur-md">
           <KindIcon kind={item.kind} />
@@ -586,7 +586,7 @@ export function CatalogCard({
                       className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition disabled:opacity-60 ${
                         item.unlocked
                           ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/35 hover:bg-emerald-500/25"
-                          : "bg-slate-50 text-slate-950 shadow-sm hover:bg-white"
+                          : "bg-cta text-cta-ink shadow-sm hover:bg-cta-hover"
                       }`}
                     >
                       {item.unlocked ? (

@@ -189,7 +189,7 @@ export function PairDevicePage({ code, onPairedComplete }: PairDevicePageProps) 
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              Only your public key is shared — never your private key
+              Only your public key is shared, never your private key
             </div>
           </div>
         ) : null}

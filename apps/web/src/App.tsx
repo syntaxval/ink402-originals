@@ -10,7 +10,7 @@ import {
 } from "@ink402/signers";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PenTool, RefreshCw, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountModal } from "./components/AccountModal.js";
 import { CatalogCard } from "./components/CatalogCard.js";
 import { CatalogSkeletonGrid } from "./components/CatalogSkeletonGrid.js";
@@ -33,6 +33,7 @@ import {
   type StudioSection,
   type WalletMode,
 } from "./lib/format.js";
+import { useAbout } from "./lib/use-about.js";
 import { usePersistedState } from "./lib/use-persisted-state.js";
 import {
   entitlementKey,
@@ -80,6 +81,10 @@ const VALID_CATEGORIES = new Set([
   "api",
   "auction",
 ]);
+
+const AboutPage = lazy(() =>
+  import("./components/about/AboutPage.js").then((page) => ({ default: page.AboutPage })),
+);
 
 function isActiveTab(value: string): value is "discover" | "studio" {
   return VALID_TABS.has(value);
@@ -158,6 +163,7 @@ export function App() {
     "manage",
     isStudioSection,
   );
+  const about = useAbout();
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [showLedgerConsole, setShowLedgerConsole] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
@@ -843,8 +849,11 @@ export function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Navbar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        activeTab={about.part ? "about" : activeTab}
+        onSelectTab={(tab) => {
+          about.close();
+          setActiveTab(tab);
+        }}
         devMode={devMode}
         onToggleDevMode={() => setDevMode((v) => !v)}
         traceCount={traces.length}
@@ -944,8 +953,27 @@ export function App() {
         onApproveBudget={() => approveBudgetMutation.mutate()}
       />
 
+      {about.part && (
+        <Suspense fallback={<div className="min-h-screen" />}>
+          <AboutPage
+            part={about.part}
+            splitter={splitterQuery.data?.splitter}
+            onOpenShop={() => {
+              about.close();
+              setActiveTab("discover");
+            }}
+            onPlayDetective={() => {
+              about.close();
+              setStudioSection("verify");
+              setActiveTab("studio");
+            }}
+          />
+        </Suspense>
+      )}
+
       <main
-        className={`mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:space-y-8 sm:px-6 sm:pt-8 ${devMode ? "pb-80" : "pb-12"}`}
+        hidden={!!about.part}
+        className={`mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:space-y-8 sm:px-6 sm:pt-8 transition-[padding] duration-300 motion-reduce:transition-none ${devMode ? "pb-80" : "pb-12"}`}
       >
         {SHOWCASE && <ShowcaseNote />}
         <SafeCreationProgress active={startPasskeyMutation.isPending} stage={safeCreationStage} />
@@ -1024,7 +1052,7 @@ export function App() {
                     <p className="text-base font-semibold text-slate-100">No drops published yet</p>
                     <p className="text-xs leading-relaxed text-slate-400">
                       Publish your first photo, video, audio track, recipe, essay, or Agent API in
-                      Studio — buyers unlock in one tap and 98% settles directly to your account.
+                      Studio. Buyers unlock in one tap, and 98% settles directly to your account.
                     </p>
                   </div>
                   <button
@@ -1050,7 +1078,7 @@ export function App() {
                     </p>
                     <p className="text-xs text-slate-400">
                       {categoryFilter === "owned"
-                        ? "Unlock any drop in one tap and it lives here forever — synced across your paired devices."
+                        ? "Unlock any drop in one tap and it lives here forever, on all your paired devices."
                         : "Try clearing your search or switching to another category."}
                     </p>
                   </div>

@@ -3,6 +3,7 @@ import {
   Bot,
   Check,
   ChevronDown,
+  CircleHelp,
   Compass,
   Cpu,
   ExternalLink,
@@ -25,9 +26,10 @@ import type {
   SplitterStatus,
 } from "../lib/x402-client.js";
 import { Ink402Wordmark } from "./Ink402Logo.js";
+import { ThemeSwitch } from "./ThemeSwitch.js";
 
 export interface NavbarProps {
-  activeTab: "discover" | "studio";
+  activeTab: "discover" | "studio" | "about";
   onSelectTab: (tab: "discover" | "studio") => void;
   devMode: boolean;
   onToggleDevMode: () => void;
@@ -115,7 +117,7 @@ export function Navbar({
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
         {/* Left: Brand + Primary 2-tab Nav */}
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-3 sm:gap-6">
           <button
             type="button"
             onClick={() => onSelectTab("discover")}
@@ -153,6 +155,19 @@ export function Navbar({
               <PenTool className="h-3.5 w-3.5 text-amber-400" />
               Studio
             </button>
+            <a
+              href="#about"
+              aria-label="What is this?"
+              aria-current={activeTab === "about" ? "page" : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition sm:px-3.5 ${
+                activeTab === "about"
+                  ? "bg-slate-800 text-slate-50 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <CircleHelp className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden sm:inline">What is this?</span>
+            </a>
           </nav>
         </div>
 
@@ -163,7 +178,7 @@ export function Navbar({
               href={splitterData.splitter.explorerUrl}
               target="_blank"
               rel="noreferrer"
-              title={`Soroban Ink402Splitter ${splitterData.splitter.contractId} — ${splitterData.splitter.totalPayments} payments (${splitterData.splitter.totalVolumeUsdc} USDC)`}
+              title={`Soroban Ink402Splitter ${splitterData.splitter.contractId}: ${splitterData.splitter.totalPayments} payments (${splitterData.splitter.totalVolumeUsdc} USDC)`}
               className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-2.5 py-1.5 text-[11px] font-medium text-violet-200 transition hover:border-violet-400/60"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
@@ -489,6 +504,8 @@ export function Navbar({
               </div>
             )}
           </div>
+
+          <ThemeSwitch />
 
           {/* Subtle Dev Mode Toggle */}
           <button

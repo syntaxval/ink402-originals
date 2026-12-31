@@ -43,3 +43,5 @@ export const leakPicture = inWorker("leakPicture");
 export const tracePicture = inWorker("tracePicture");
 export const prepareForSale = inWorker("prepareForSale");
 export const measurePicture = inWorker("measurePicture");
+export const showMark = inWorker("showMark");
+export const damagePicture = inWorker("damagePicture");

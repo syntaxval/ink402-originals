@@ -248,22 +248,22 @@ export function createApp({ store, platform, relayer }: CreateAppOptions) {
     await ensureSeeded();
     const allItems = (await store.listItems()).filter((item) => !item.shelf);
     const lines = [
-      "# ink402 — Permissionless HTTP 402 Paywalls & Forensic Autographs on Stellar",
+      "# ink402: Permissionless HTTP 402 Paywalls & Forensic Autographs on Stellar",
       "",
       "> Machine-readable discovery index for AI agents and MCP clients.",
       "> Paywall protocol: HTTP 402 Payment Required (x402 v2) settled on Stellar / Soroban in USDC.",
       "",
       "## Endpoints",
-      "- `GET /api/catalog?q=<query>` — Search available paywalled content & previews",
-      "- `GET /api/items/:slug/preview` — Free public preview & current USDC price",
-      "- `GET /api/items/:slug` — Paywalled content (pass `X-Payer-Address` + `X-Signer-Kind: agent-vault` for Ledger-governed BudgetVault spending)",
-      "- `GET /api/budget/:agentAddress` — Check live on-chain Soroban BudgetVault caps & remaining USDC",
-      "- `GET /api/splitter` — Inspect live on-chain Ink402Splitter fee & hard 5% cap",
+      "- `GET /api/catalog?q=<query>`: Search available paywalled content & previews",
+      "- `GET /api/items/:slug/preview`: Free public preview & current USDC price",
+      "- `GET /api/items/:slug`: Paywalled content (pass `X-Payer-Address` + `X-Signer-Kind: agent-vault` for Ledger-governed BudgetVault spending)",
+      "- `GET /api/budget/:agentAddress`: Check live on-chain Soroban BudgetVault caps & remaining USDC",
+      "- `GET /api/splitter`: Inspect live on-chain Ink402Splitter fee & hard 5% cap",
       "",
       "## Available Catalog Items",
       ...allItems.map(
         (item) =>
-          `- **${item.slug}** (${item.kind}, ${item.accessMode}, ${calculateCurrentPriceUsdc(item.pricing)} USDC): ${item.title} — ${item.summary}`,
+          `- **${item.slug}** (${item.kind}, ${item.accessMode}, ${calculateCurrentPriceUsdc(item.pricing)} USDC): ${item.title}. ${item.summary}`,
       ),
       "",
     ];

@@ -4,6 +4,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // The first browsers with light-dark(), which the day and night colours use.
+  build: { cssTarget: ["chrome123", "firefox120", "safari17.5"] },
   server: {
     port: 5173,
     allowedHosts: true,
