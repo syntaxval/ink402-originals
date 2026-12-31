@@ -7,6 +7,9 @@
   --dim: light-dark(#666a73, #94a3b8);
   --gold: light-dark(#a04708, #fbbf24);
   --blue: light-dark(#0369a1, #38bdf8);
+  --soft: light-dark(#ebe7df, #334155);
+  --good: light-dark(#047857, #34d399);
+  --bad: light-dark(#be123c, #fb7185);
   --edge: max(24px, calc((100vw - 1104px) / 2));
   overflow-x: clip;
   color: var(--text);
@@ -122,7 +125,7 @@
     cursor: pointer;
   }
   .choice label:has(:checked) {
-    background: light-dark(#ebe7df, #334155);
+    background: var(--soft);
     color: var(--ink);
   }
   .choice label:has(:focus-visible) {
@@ -338,7 +341,7 @@
   .bits i {
     aspect-ratio: 1;
     border-radius: 2px;
-    background: light-dark(#ebe7df, #1e293b);
+    background: var(--blank, light-dark(#ebe7df, #1e293b));
   }
   .bits i[data-on] {
     background: var(--color);
@@ -379,7 +382,7 @@
     background: light-dark(#e11d48, #fb7185);
   }
   .is-match [data-fits] span:not(.bits) {
-    color: light-dark(#047857, #34d399);
+    color: var(--good);
     font-weight: 600;
   }
 
@@ -421,16 +424,25 @@
     margin-top: 6px;
     font-size: 17px;
   }
+  .about-idea {
+    display: grid;
+    gap: 28px;
+  }
   .about-print {
     display: grid;
     gap: 16px;
   }
 
-  /* Always at night. */
+  /* A different sky than the story above: pale blue by day, deep blue by night. */
   .advanced {
-    --paper: #0b1326;
-    --card: #15203a;
-    --line: #2b3a5c;
+    --paper: light-dark(#dfeaf6, #0b1326);
+    --card: light-dark(#ffffff, #15203a);
+    --line: light-dark(#afc3da, #2b3a5c);
+    --ink: light-dark(#0c1f3f, #f8fafc);
+    --text: light-dark(#33445f, #cbd5e1);
+    --dim: light-dark(#4f607b, #94a3b8);
+    --soft: light-dark(#c9daec, #334155);
+    --blank: light-dark(#dfeaf6, #1e293b);
     padding-block: 104px 120px;
     background: var(--paper);
     color: var(--text);
@@ -484,7 +496,7 @@
     stroke: var(--line);
   }
   .name {
-    fill: #fff;
+    fill: var(--ink);
     font-size: 21px;
     font-weight: 600;
     letter-spacing: -0.02em;
@@ -536,7 +548,7 @@
   }
   .lane-name,
   .phase {
-    fill: #fff;
+    fill: var(--ink);
     font-weight: 600;
   }
   .diagram figcaption {
@@ -641,14 +653,14 @@
     font-size: 17px;
   }
   .verdict {
-    color: #fb7185;
+    color: var(--bad);
     font-size: 32px;
     font-weight: 700;
     letter-spacing: -0.03em;
     line-height: 1.1;
   }
   .verdict[data-found="true"] {
-    color: #34d399;
+    color: var(--good);
   }
 
   .slices {
@@ -702,11 +714,11 @@
     vertical-align: top;
   }
   th {
-    color: #fff;
+    color: var(--ink);
     font-weight: 600;
   }
   td[data-lost] {
-    color: #fb7185;
+    color: var(--bad);
   }
 
   .tree {
@@ -807,11 +819,11 @@
   .cheats dt span {
     display: block;
     margin-top: 2px;
-    color: #34d399;
+    color: var(--good);
     font-size: 15px;
   }
   .cheats dt span[data-can] {
-    color: #fb7185;
+    color: var(--bad);
   }
   .limits {
     display: grid;

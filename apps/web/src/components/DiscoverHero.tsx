@@ -3,15 +3,11 @@ import type { ActiveWalletSummary, CategoryFilter } from "../lib/format.js";
 import { SHOWCASE } from "../showcase/mode.js";
 import { Ink402Logo } from "./Ink402Logo.js";
 
+/** Three at most, so they fit on a phone without scrolling. */
 const CATEGORIES: ReadonlyArray<{ id: CategoryFilter; label: string }> = [
   { id: "all", label: "All" },
-  { id: "owned", label: "My Library" },
-  { id: "photo", label: "Photos" },
-  { id: "video", label: "Videos" },
-  { id: "audio", label: "Audio" },
-  { id: "writing", label: "Recipes & Essays" },
-  { id: "auction", label: "Auctions" },
-  { id: "api", label: "Agent APIs" },
+  { id: "owned", label: "Purchased" },
+  { id: "api", label: "For agents" },
 ];
 
 export interface DiscoverHeroProps {
@@ -104,7 +100,7 @@ export function DiscoverHero({
         <div
           role="tablist"
           aria-label="Filter by category"
-          className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0"
+          className="flex shrink-0 items-center gap-1.5"
         >
           {CATEGORIES.map((cat) => {
             const isActive = categoryFilter === cat.id;

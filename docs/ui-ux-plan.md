@@ -30,7 +30,7 @@
 ### Row 2 — Compact Editorial Hero & Discovery Bar
 
 - Replace the developer milestone banner with a crisp human-facing tagline + 3 trust badges (_"1-tap Touch ID unlock · 0% fee on tips · Download & keep forever"_).
-- Category filter pills (**All · Photos · Videos · Audio · Recipes & Essays · Agent APIs**) + live search input (`GET /api/catalog?q=`).
+- Category filter pills (**All · Purchased · For agents**) + live search input (`GET /api/catalog?q=`).
 
 ### Row 3 — Visual-First Content Cards
 

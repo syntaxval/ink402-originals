@@ -12,7 +12,7 @@ export function Advanced({
   splitter: SplitterStatus["splitter"];
 }) {
   return (
-    <section ref={ref} className="advanced scheme-dark">
+    <section ref={ref} className="advanced">
       <header>
         <h2>Advanced</h2>
         <p>
@@ -172,6 +172,10 @@ export function Advanced({
       <Part title="What it can't do yet">
         <ul className="limits">
           <li>Nobody outside the project has reviewed the contracts.</li>
+          <li>
+            It doesn't govern itself. One account of mine can change the fee and cancel auctions.
+            For a marketplace without an owner, a vote would have to do that.
+          </li>
           <li>Two buyers who compare their copies can see where they differ, and blur it.</li>
           <li>A photo of the screen, or a retyped recipe, has no ID in it.</li>
           <li>

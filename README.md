@@ -45,7 +45,7 @@
 
 ## Try it
 
-The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev). It runs on Stellar's test network. A tap on Touch ID creates an account there, with 500 test dollars in it. Every purchase, bid and refund is a transaction that you can look up, and it takes about five seconds because it waits for the next ledger. The money is worth nothing.
+The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev). It runs on Stellar's test network. A tap on Touch ID creates an account there, with 500 test dollars in it. Every purchase, bid and refund is a transaction that you can look up, and it takes about five seconds because it waits for the next ledger. The money is test money.
 
 - **Touch ID** is the key to your account. There is no password.
 - **12 words** bring the account back if you lose the device. You can also add a second device with a QR code.
@@ -71,6 +71,16 @@ Then play detective. Alice, Bob and Carol are made up, but their copies are sign
 </p>
 
 You can also buy a copy, crop it, save it as a JPEG and drop it into Studio, under Verify Leak. It should name your account and link to the payment. Or sell a photo of your own. The payment is real, but only you see the offer, and the photo stays in your browser.
+
+## The bigger idea
+
+Think of an eBay that nobody owns: a self-governed marketplace, where contracts enforce the rules instead of a company. The shop here sells photos and recipes, but the contracts don't care what is sold.
+
+- **Business to customer.** A photographer, a label or a bakery sells to its fans directly and gets paid in seconds.
+- **Business to business.** A supplier sells designs, reports or data to other companies. Each client gets a signed copy, and software can buy by the request.
+- **Any other trade.** Tickets, licences, spare parts, handmade chairs. Physical goods would also need a contract that holds the money until they arrive, and that isn't built.
+
+It doesn't govern itself yet. I run the server, I can change the fee within the 5% limit, and I can cancel an auction, which refunds the bid. In a self-governed version, the buyers and sellers would vote on those things.
 
 ## Autographs
 

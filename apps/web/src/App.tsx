@@ -71,16 +71,7 @@ import { SHOWCASE } from "./showcase/mode.js";
 
 const VALID_TABS = new Set(["discover", "studio"]);
 const VALID_STUDIO_SECTIONS = new Set(["manage", "publish", "verify"]);
-const VALID_CATEGORIES = new Set([
-  "all",
-  "owned",
-  "photo",
-  "video",
-  "audio",
-  "writing",
-  "api",
-  "auction",
-]);
+const VALID_CATEGORIES = new Set(["all", "owned", "api"]);
 
 const AboutPage = lazy(() =>
   import("./components/about/AboutPage.js").then((page) => ({ default: page.AboutPage })),
@@ -753,23 +744,10 @@ export function App() {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (categoryFilter === "owned" && !item.unlocked && !unlockedMap[item.slug]) return false;
-      if (categoryFilter === "photo" && item.kind !== "photo") return false;
-      if (categoryFilter === "video" && item.kind !== "video") return false;
-      if (categoryFilter === "audio" && item.kind !== "audio") return false;
-      if (categoryFilter === "writing" && item.kind !== "recipe" && item.kind !== "essay") {
-        return false;
-      }
       if (
         categoryFilter === "api" &&
         item.kind !== "dataset" &&
         item.accessMode !== "pay_per_call"
-      ) {
-        return false;
-      }
-      if (
-        categoryFilter === "auction" &&
-        item.pricing.type !== "english_auction" &&
-        item.pricing.type !== "dutch"
       ) {
         return false;
       }
@@ -788,14 +766,7 @@ export function App() {
     return {
       all: items.length,
       owned: items.filter((i) => Boolean(i.unlocked || unlockedMap[i.slug])).length,
-      photo: items.filter((i) => i.kind === "photo").length,
-      video: items.filter((i) => i.kind === "video").length,
-      audio: items.filter((i) => i.kind === "audio").length,
-      writing: items.filter((i) => i.kind === "recipe" || i.kind === "essay").length,
       api: items.filter((i) => i.kind === "dataset" || i.accessMode === "pay_per_call").length,
-      auction: items.filter(
-        (i) => i.pricing.type === "english_auction" || i.pricing.type === "dutch",
-      ).length,
     };
   }, [catalogQuery.data, unlockedMap]);
 
@@ -1073,13 +1044,13 @@ export function App() {
                   <div className="space-y-1">
                     <p className="text-sm font-semibold text-slate-200">
                       {categoryFilter === "owned"
-                        ? "Your library is empty"
+                        ? "Nothing purchased yet"
                         : "No matching drops yet"}
                     </p>
                     <p className="text-xs text-slate-400">
                       {categoryFilter === "owned"
                         ? "Unlock any drop in one tap and it lives here forever, on all your paired devices."
-                        : "Try clearing your search or switching to another category."}
+                        : "Try clearing your search or switching to another filter."}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 pt-1">

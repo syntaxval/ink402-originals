@@ -186,6 +186,74 @@ export function AboutPage({
       </section>
 
       <section className="about-part">
+        <h2>The bigger idea: an eBay that nobody owns</h2>
+        <div className="about-idea">
+          <p>
+            A marketplace usually belongs to a company. It holds the money, sets the fees and can
+            change the rules overnight. I'd like to see one that governs itself. The rules are in
+            contracts that everybody can read, and the people who trade there decide about them.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <td />
+                <th scope="col">Usually</th>
+                <th scope="col">Here</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Who holds the money?</th>
+                <td>The company</td>
+                <td>Nobody. It goes straight to the seller, and bids wait in a contract.</td>
+              </tr>
+              <tr>
+                <th scope="row">How high can the fee go?</th>
+                <td>As high as the company likes</td>
+                <td>5%. The contract refuses more.</td>
+              </tr>
+              <tr>
+                <th scope="row">Who makes the rules?</th>
+                <td>The company</td>
+                <td>Still me. One day, the buyers and sellers.</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>This shop sells photos and recipes, but the contracts don't care what is sold.</p>
+          <dl className="about-more">
+            <div>
+              <dt>Business to customer (B2C)</dt>
+              <dd>
+                A photographer, a record label or a bakery sells to its fans directly, and has the
+                money in seconds.
+              </dd>
+            </div>
+            <div>
+              <dt>Business to business (B2B)</dt>
+              <dd>
+                A supplier sells designs, reports or data. Every client gets a signed copy, and
+                their software can do the shopping.
+              </dd>
+            </div>
+            <div>
+              <dt>Any other trade</dt>
+              <dd>
+                Tickets, licences, spare parts, handmade chairs. If it has a price, it can be sold
+                this way.
+              </dd>
+            </div>
+            <div>
+              <dt>What's missing for that</dt>
+              <dd>
+                A way to vote on the rules. And for things that come by post, a contract that holds
+                the money until they arrive.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section className="about-part">
         <h2>What else you can do</h2>
         <dl className="about-more">
           <div>
