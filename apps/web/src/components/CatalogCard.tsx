@@ -23,6 +23,8 @@ import { KindIcon } from "./KindIcon.js";
 export interface CatalogCardProps {
   item: CatalogItemPreview;
   unlocked?: UnlockResult;
+  /** Owned, but it opens only after a signature. */
+  needsSignIn: boolean;
   auction?: EnglishAuctionState;
   activeAddress: string | null;
   nowMs: number;
@@ -39,9 +41,13 @@ export interface CatalogCardProps {
   onSettleAuction: (item: CatalogItemPreview) => void;
 }
 
+const timeLeft = (seconds: number) =>
+  seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+
 export function CatalogCard({
   item,
   unlocked,
+  needsSignIn,
   auction,
   activeAddress,
   nowMs,
@@ -62,7 +68,7 @@ export function CatalogCard({
   const [bidInputOverride, setBidInputOverride] = useState<string | undefined>(undefined);
 
   const isAutoLoadingOwned =
-    item.accessMode === "unlock_once" && Boolean(item.unlocked) && !unlocked;
+    item.accessMode === "unlock_once" && Boolean(item.unlocked) && !unlocked && !needsSignIn;
   const livePriceUsdc =
     item.pricing.type === "dutch"
       ? calculateCurrentPriceUsdc(item.pricing, new Date(nowMs))
@@ -370,7 +376,7 @@ export function CatalogCard({
         </div>
 
         {/* Card Footer Actions */}
-        {item.pricing.type === "english_auction" && !unlocked ? (
+        {item.pricing.type === "english_auction" && !unlocked && !item.unlocked ? (
           (() => {
             const endMs = auction
               ? auction.endTimestamp * 1000
@@ -390,7 +396,7 @@ export function CatalogCard({
                     1-of-1 Exclusive
                   </span>
                   <span className="font-mono font-medium text-amber-200 tabular-nums">
-                    {auction?.settled ? "Settled" : isEnded ? "Ended" : `${remSec}s left`}
+                    {auction?.settled ? "Settled" : isEnded ? "Ended" : `${timeLeft(remSec)} left`}
                   </span>
                 </div>
 

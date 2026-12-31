@@ -17,6 +17,7 @@ import {
   resolveHandleOrWallet,
   type UserProfile,
 } from "../lib/x402-client.js";
+import { SHOWCASE } from "../showcase/mode.js";
 
 export interface AccountModalProps {
   open: boolean;
@@ -227,23 +228,25 @@ export function AccountModal({
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor="account-email" className="text-xs font-medium text-slate-300">
-              Recovery &amp; Notification Email{" "}
-              <span className="font-normal text-slate-500">(optional)</span>
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                id="account-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com (keeps your download library recoverable)"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500"
-              />
+          {!SHOWCASE && (
+            <div className="space-y-1">
+              <label htmlFor="account-email" className="text-xs font-medium text-slate-300">
+                Recovery &amp; Notification Email{" "}
+                <span className="font-normal text-slate-500">(optional)</span>
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  id="account-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com (keeps your download library recoverable)"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <button
             type="submit"

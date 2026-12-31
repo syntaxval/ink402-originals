@@ -330,8 +330,6 @@ export async function provisionPasskeyWallet(
   const cfg = (cfgRes.ok ? await cfgRes.json() : { rpId: "localhost", rpName: "ink402" }) as {
     rpId: string;
     rpName: string;
-    /** The public demo has pretend accounts, so it must not leave a real passkey behind. */
-    pretend?: boolean;
   };
 
   const shortStamp = new Date().toLocaleString(undefined, {
@@ -340,14 +338,12 @@ export async function provisionPasskeyWallet(
     hour: "2-digit",
     minute: "2-digit",
   });
-  const created = cfg.pretend
-    ? { credentialIdBase64Url: "demo", publicKeyHex: "" }
-    : await createPasskeyCredential({
-        rpId: cfg.rpId,
-        rpName: cfg.rpName,
-        userName: `ink402 · ${shortStamp}`,
-        displayName: "ink402 Safe",
-      });
+  const created = await createPasskeyCredential({
+    rpId: cfg.rpId,
+    rpName: cfg.rpName,
+    userName: `ink402 · ${shortStamp}`,
+    displayName: "ink402 Safe",
+  });
 
   onStage?.("deploying");
   const res = await fetch("/api/passkey/account", {
@@ -1057,6 +1053,26 @@ export async function fetchDemoBalance(address: string): Promise<string> {
   return json.balanceUsdc;
 }
 
+/** Show the server that this account is yours. One Touch ID, and nothing is paid. */
+export async function signInWithPasskey(signer: PasskeySigner): Promise<void> {
+  const post = async <T>(path: string, body: unknown): Promise<T> => {
+    const res = await fetch(`/api/accounts/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? `Sign-in failed (${res.status})`);
+    return json;
+  };
+  const { challengeHex, rpId } = await post<{ challengeHex: string; rpId: string }>("challenge", {
+    walletAddress: await signer.getAddress(),
+    action: "signin",
+  });
+  const webauthn = await signer.signSorobanAuthHash(challengeHex, rpId);
+  await post("signin", { challengeHex, webauthn });
+}
+
 export async function recoverEntitlementToken(params: {
   slug: string;
   signer: SessionKeySigner;
@@ -1133,9 +1149,28 @@ export async function unlockItemWithX402(params: {
     initialHeaders[X402_HEADERS.signerKind] = signerMode;
   }
 
-  const firstRes = await fetch(`/api/items/${encodeURIComponent(slug)}`, {
-    headers: initialHeaders,
-  });
+  const askForItem = () =>
+    fetch(`/api/items/${encodeURIComponent(slug)}`, { headers: initialHeaders });
+  let firstRes = await askForItem();
+
+  if (firstRes.status === 401) {
+    const { owned } = (await firstRes.clone().json()) as { owned?: boolean };
+    if (owned && signer instanceof LedgerWebHidSigner) {
+      throw new Error("You own this. Open it in the browser where you bought it.");
+    }
+    if (owned && signer instanceof PasskeySigner) {
+      onStage?.("biometric");
+      await signInWithPasskey(signer);
+      onTrace({
+        id: crypto.randomUUID(),
+        timestamp: now(),
+        step: "POST /api/accounts/signin",
+        status: 200,
+        summary: "Signed in with a passkey to open an item you own ($0.00 USDC)",
+      });
+      firstRes = await askForItem();
+    }
+  }
 
   if (firstRes.status === 200) {
     const data = (await firstRes.json()) as UnlockResult;

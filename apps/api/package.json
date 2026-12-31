@@ -6,13 +6,17 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "build": "tsc --noEmit",
+    "dev:demo": "wrangler dev --port 4020 --env-file \"$HOME/.ink402-originals/local.env\"",
+    "build": "wrangler deploy --dry-run --outdir dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "wipe": "tsx src/scripts/wipe-drops.ts",
-    "seed:demo": "tsx src/scripts/seed-demo.ts"
+    "seed:demo": "tsx src/scripts/seed-demo.ts",
+    "set-up:demo": "tsx src/scripts/set-up-demo.ts",
+    "check:demo": "tsx src/scripts/check-demo.ts",
+    "ship:demo": "wrangler deploy --secrets-file \"$HOME/.ink402-originals/production.env\""
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -28,6 +32,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "drizzle-kit": "^0.31.11"
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "drizzle-kit": "^0.31.11",
+    "wrangler": "^4.177.0"
   }
 }

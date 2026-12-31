@@ -1,4 +1,4 @@
-import { PostgresStore } from "../store.js";
+import { PostgresStore } from "../postgres-store.js";
 
 async function main() {
   const store = new PostgresStore();

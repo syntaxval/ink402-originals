@@ -29,3 +29,6 @@ contracts/target/
 .DS_Store
 *.log
 coverage/
+
+# Cloudflare
+.wrangler/

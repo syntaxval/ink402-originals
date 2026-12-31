@@ -1,12 +1,51 @@
 import { Hono } from "hono";
 import { resolveRequestRpId } from "../lib/rp-id.js";
+import { isSignedIn } from "../lib/session.js";
+import type { Platform } from "../platform.js";
 import type { StellarTestnetRelayer } from "../stellar-testnet.js";
-import type { Ink402Store } from "../store.js";
-import {
-  type AutographRecord,
-  createEntitlementToken,
-  stampContentWithAutographAsync,
-} from "../x402.js";
+import type { Ink402Store, SeededCatalogItem } from "../store.js";
+import { type AutographRecord, createEntitlementToken } from "../x402.js";
+import { mayManage } from "./studio.js";
+
+/** End an auction on Stellar. The winner's copy is theirs from then on. */
+export async function settleAuction(
+  deps: {
+    store: Ink402Store;
+    relayer: StellarTestnetRelayer;
+    platform: Platform;
+    seededSlugs: string[];
+  },
+  item: SeededCatalogItem,
+) {
+  const { store, relayer, platform, seededSlugs } = deps;
+  const settled = await relayer.settleEnglishAuction(item.slug, seededSlugs);
+  if (!settled.winner) return { settled };
+
+  const stamped = await platform.stamp(item, settled.winner, settled.txHash);
+  const settledAtIso = new Date().toISOString();
+  const autograph: AutographRecord = {
+    autographId: stamped.autographId,
+    itemSlug: item.slug,
+    creatorAddress: item.creatorAddress,
+    buyerAddress: settled.winner,
+    txHash: settled.txHash,
+    originalSha256: item.originalSha256,
+    autographedSha256: stamped.autographedSha256,
+    tier: item.autographTier,
+    settledAtIso,
+  };
+  await store.saveAutograph(autograph);
+  await store.saveEntitlement({
+    itemSlug: item.slug,
+    buyerAddress: settled.winner,
+    txHash: settled.txHash,
+    nonce: `auction-${item.slug}-${settled.txHash.slice(0, 12)}`,
+    amountUsdc: settled.winningBidUsdc,
+    autographId: stamped.autographId,
+    grantedAtIso: settledAtIso,
+  });
+  return { settled, autograph };
+}
 
 export function createAuctionsRouter(deps: {
   store: Ink402Store;
@@ -14,8 +53,9 @@ export function createAuctionsRouter(deps: {
   mode: "live" | "simulated";
   seededSlugs: string[];
   ensureSeeded: () => Promise<void>;
+  platform: Platform;
 }) {
-  const { store, relayer, mode, seededSlugs, ensureSeeded } = deps;
+  const { store, relayer, mode, seededSlugs, ensureSeeded, platform } = deps;
   const router = new Hono();
 
   router.get("/:slug", async (c) => {
@@ -105,41 +145,13 @@ export function createAuctionsRouter(deps: {
     if (!item) return c.json({ error: "Item not found" }, 404);
 
     try {
-      const settled = await relayer.settleEnglishAuction(slug, seededSlugs);
-      let entitlementToken: string | undefined;
-      let autograph: AutographRecord | undefined;
-
-      if (settled.winner) {
-        const stamped = await stampContentWithAutographAsync(item, settled.winner, settled.txHash);
-        const settledAtIso = new Date().toISOString();
-        autograph = {
-          autographId: stamped.autographId,
-          itemSlug: slug,
-          creatorAddress: item.creatorAddress,
-          buyerAddress: settled.winner,
-          txHash: settled.txHash,
-          originalSha256: item.originalSha256,
-          autographedSha256: stamped.autographedSha256,
-          tier: item.autographTier,
-          settledAtIso,
-        };
-        await store.saveAutograph(autograph);
-        await store.saveEntitlement({
-          itemSlug: slug,
-          buyerAddress: settled.winner,
-          txHash: settled.txHash,
-          nonce: `auction-${slug}-${settled.txHash.slice(0, 12)}`,
-          amountUsdc: settled.winningBidUsdc,
-          autographId: stamped.autographId,
-          grantedAtIso: settledAtIso,
-        });
-        entitlementToken = createEntitlementToken(slug, settled.winner);
-      }
-
+      const result = await settleAuction({ store, relayer, platform, seededSlugs }, item);
+      // Anybody may end an auction, but only the winner gets to open the prize.
+      const { winner } = result.settled;
+      const isWinner = winner !== null && (await isSignedIn(c, store, winner));
       return c.json({
-        settled,
-        autograph,
-        entitlementToken,
+        settled: result.settled,
+        entitlementToken: isWinner ? createEntitlementToken(slug, winner) : undefined,
       });
     } catch (err) {
       return c.json(
@@ -156,7 +168,7 @@ export function createAuctionsRouter(deps: {
     }
     const slug = c.req.param("slug");
     const item = await store.getItemBySlug(slug);
-    if (!item) return c.json({ error: "Item not found" }, 404);
+    if (!item || !mayManage(platform, c, item)) return c.json({ error: "Item not found" }, 404);
 
     try {
       const cancelled = await relayer.cancelAndRefundEnglishAuction(slug, seededSlugs);

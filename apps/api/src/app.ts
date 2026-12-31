@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   type AccessMode,
   atomicUnitsToUsdc,
@@ -14,21 +14,20 @@ import {
   X402_HEADERS,
 } from "@ink402/shared";
 import { SessionKeySigner } from "@ink402/signers";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
-import { generateImagePreviewWithSidecar, ingestVideoAbWithSidecar } from "./autograph-client.js";
-import { DEMO_CATALOG, type SeededCatalogItem } from "./catalog.js";
 import { resolveRequestRpId } from "./lib/rp-id.js";
+import { isSignedIn, startSession } from "./lib/session.js";
+import { type Platform, UploadRefused } from "./platform.js";
 import { createAccountsRouter } from "./routes/accounts.js";
 import { createAuctionsRouter } from "./routes/auctions.js";
 import { createForensicsRouter } from "./routes/forensics.js";
 import { createLedgerRouter } from "./routes/ledger.js";
-import { buildMediaUrl, createMediaRouter, getAutographedFileSize } from "./routes/media.js";
 import { createPairingRouter } from "./routes/pairing.js";
 import { createPasskeyRouter } from "./routes/passkey.js";
 import { createStudioRouter } from "./routes/studio.js";
-import { StellarTestnetRelayer } from "./stellar-testnet.js";
-import { type Ink402Store, MemoryStore, PostgresStore } from "./store.js";
+import type { StellarTestnetRelayer } from "./stellar-testnet.js";
+import type { Ink402Store, SeededCatalogItem } from "./store.js";
 import {
   type AutographRecord,
   buildPaymentRequiredChallenge,
@@ -36,14 +35,15 @@ import {
   type DemoWalletState,
   decodeHeaderJson,
   encodeHeaderJson,
-  stampContentWithAutographAsync,
   verifyEntitlementToken,
   verifyPaymentHeaderAndSettle,
 } from "./x402.js";
 
 export interface CreateAppOptions {
-  mode?: "live" | "simulated";
-  store?: Ink402Store;
+  store: Ink402Store;
+  platform: Platform;
+  /** Settles on Stellar testnet. Null in simulated mode. */
+  relayer: StellarTestnetRelayer | null;
 }
 
 function slugify(title: string): string {
@@ -55,17 +55,19 @@ function slugify(title: string): string {
   return `${base || "item"}-${randomUUID().slice(0, 6)}`;
 }
 
-export function createApp(options: CreateAppOptions = {}) {
-  const mode: "live" | "simulated" =
-    options.mode ?? (process.env.INK402_MODE === "simulated" ? "simulated" : "live");
+const describeItem = ({ slug, title, kind, mimeType, accessMode, master }: SeededCatalogItem) => ({
+  slug,
+  title,
+  kind,
+  mimeType,
+  accessMode,
+  master,
+});
 
-  const usePostgres = mode === "live" || process.env.INK402_SIM_PERSIST === "1";
-  const store: Ink402Store =
-    options.store ?? (usePostgres ? new PostgresStore() : new MemoryStore());
-
+export function createApp({ store, platform, relayer }: CreateAppOptions) {
+  const mode: "live" | "simulated" = relayer ? "live" : "simulated";
   const app = new Hono();
-  const relayer = mode === "live" ? new StellarTestnetRelayer(store) : null;
-  const seededSlugs = DEMO_CATALOG.map((i) => i.slug);
+  const seededSlugs = platform.creatorSlugs;
 
   // Used only in offline simulated unit tests
   const simUsedNonces = new Set<string>();
@@ -81,6 +83,10 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     return seededPromise;
   }
+
+  /** What a visitor publishes on a public server is only for their own browser. */
+  const canSee = (c: Context, item: SeededCatalogItem) =>
+    !item.shelf || item.shelf === platform.shelfOf?.(c);
 
   app.use(
     "*",
@@ -108,12 +114,12 @@ export function createApp(options: CreateAppOptions = {}) {
       status: "ok",
       service: "ink402-api",
       mode,
-      persistence: mode === "live" ? "postgresql" : "memory",
+      persistence: platform.persistence,
       network: STELLAR_NETWORKS.testnet,
     }),
   );
 
-  const routeDeps = { store, relayer, mode, seededSlugs, ensureSeeded };
+  const routeDeps = { store, relayer, mode, seededSlugs, ensureSeeded, platform };
 
   app.route("/api/accounts", createAccountsRouter(routeDeps));
   app.route("/api/passkey/pairing", createPairingRouter());
@@ -122,22 +128,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.route("/api/auctions", createAuctionsRouter(routeDeps));
   app.route("/api", createStudioRouter(routeDeps));
   app.route("/api", createForensicsRouter({ store, ensureSeeded }));
-  app.route("/api/media", createMediaRouter());
-
-  function resolveBinaryMediaUrl(item: SeededCatalogItem, autographId: string): string | undefined {
-    const ext =
-      item.kind === "video"
-        ? "mp4"
-        : item.kind === "audio"
-          ? "m4a"
-          : item.kind === "photo"
-            ? "png"
-            : null;
-    if (!ext) return undefined;
-    return getAutographedFileSize(autographId, ext) > 0
-      ? buildMediaUrl(autographId, ext)
-      : undefined;
-  }
+  platform.addRoutes?.(app, { store, ensureSeeded });
 
   app.get("/api/splitter", async (c) => {
     await ensureSeeded();
@@ -164,6 +155,8 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.post("/api/demo/account", async (c) => {
     await ensureSeeded();
+    // Everybody who asks gets the same account with its key, so this isn't for a public server.
+    if (platform.isPublic) return c.json({ error: "Make an account with a passkey instead" }, 404);
     const fresh = c.req.query("fresh") === "true";
 
     if (mode === "live" && relayer) {
@@ -253,7 +246,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.get("/llms.txt", async (c) => {
     await ensureSeeded();
-    const allItems = await store.listItems();
+    const allItems = (await store.listItems()).filter((item) => !item.shelf);
     const lines = [
       "# ink402 — Permissionless HTTP 402 Paywalls & Forensic Autographs on Stellar",
       "",
@@ -287,7 +280,10 @@ export function createApp(options: CreateAppOptions = {}) {
       store.listItems({ includeArchived: unlockedSet.size > 0 }),
       store.listAttestedProfiles(),
     ]);
-    const visibleItems = rawItems.filter((item) => !item.archived || unlockedSet.has(item.slug));
+    const visibleItems = rawItems.filter(
+      (item) => (!item.archived || unlockedSet.has(item.slug)) && canSee(c, item),
+    );
+    platform.onVisit?.();
     const filtered = q
       ? visibleItems.filter(
           (item) =>
@@ -436,10 +432,24 @@ export function createApp(options: CreateAppOptions = {}) {
       (requestedCreatorAddress.startsWith("C") || requestedCreatorAddress.startsWith("G")) &&
       requestedCreatorAddress.length === 56
         ? requestedCreatorAddress
-        : mode === "live" && relayer
+        : relayer
           ? await relayer.getStudioCreatorAddress(seededSlugs)
-          : (DEMO_CATALOG[0]?.creatorAddress ??
-            "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI");
+          : "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+
+    // Look at the content before the auction starts, because that can't be taken back.
+    let upload: Awaited<ReturnType<Platform["prepareUpload"]>>;
+    try {
+      upload = await platform.prepareUpload({
+        kind,
+        file: body.file instanceof File ? body.file : null,
+        text: typeof body.contentText === "string" ? body.contentText.trim() : "",
+        slug,
+        priceUsdc: currentPrice,
+      });
+    } catch (err) {
+      if (err instanceof UploadRefused) return c.json({ error: err.message }, 400);
+      throw err;
+    }
 
     // If English Auction in live mode, register the auction on Soroban Ink402EnglishAuction!
     if (pricing.type === "english_auction" && mode === "live" && relayer) {
@@ -462,113 +472,19 @@ export function createApp(options: CreateAppOptions = {}) {
       };
     }
 
-    const file = body.file;
-    let newItem: SeededCatalogItem;
-
-    if (kind === "video" && file instanceof File) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (bytes.byteLength === 0) {
-        return c.json({ error: "Uploaded video file is empty" }, 400);
-      }
-      const ingested = await ingestVideoAbWithSidecar(bytes, file.name, slug, currentPrice);
-      newItem = {
-        id: `item-${slug}`,
-        slug,
-        title,
-        creatorName,
-        creatorAddress,
-        kind: "video",
-        accessMode,
-        pricing,
-        summary,
-        mimeType: "video/mp4",
-        autographTier: "perceptual",
-        previewPayload: {
-          previewDataUri: ingested.previewDataUri,
-          resolution: `${ingested.width}×${ingested.height} • ${ingested.durationSec}s (64-bit A/B Pre-Segmented)`,
-          license: "Creator Studio 64-Bit A/B Forensic Video",
-        },
-        fullContent: "",
-        originalSha256: ingested.originalSha256,
-      };
-    } else if (kind === "audio" && file instanceof File) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (bytes.byteLength === 0) {
-        return c.json({ error: "Uploaded audio file is empty" }, 400);
-      }
-      newItem = {
-        id: `item-${slug}`,
-        slug,
-        title,
-        creatorName,
-        creatorAddress,
-        kind: "audio",
-        accessMode,
-        pricing,
-        summary,
-        mimeType: "audio/mp4",
-        autographTier: "perceptual",
-        previewPayload: {
-          teaser: `Audio Master (${(bytes.byteLength / 1024).toFixed(0)} KB) • 64-bit FFT Perceptual Autograph (.m4a AAC) embedded on unlock.`,
-        },
-        fullContent: `data:audio/mp4;base64,${Buffer.from(bytes).toString("base64")}`,
-        binaryMaster: bytes,
-        originalSha256: createHash("sha256").update(bytes).digest("hex"),
-      };
-    } else if (kind === "photo" && file instanceof File) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (bytes.byteLength === 0) {
-        return c.json({ error: "Uploaded image file is empty" }, 400);
-      }
-      const preview = await generateImagePreviewWithSidecar(bytes, file.name, currentPrice);
-      const mimeType = file.type === "image/jpeg" ? "image/jpeg" : "image/png";
-      newItem = {
-        id: `item-${slug}`,
-        slug,
-        title,
-        creatorName,
-        creatorAddress,
-        kind: "photo",
-        accessMode,
-        pricing,
-        summary,
-        mimeType,
-        autographTier: "perceptual",
-        previewPayload: {
-          previewDataUri: preview.previewDataUri,
-          resolution: `${preview.width}×${preview.height} Master`,
-          license: "Creator Studio Single-Buyer License",
-        },
-        fullContent: `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
-        binaryMaster: bytes,
-        originalSha256: createHash("sha256").update(bytes).digest("hex"),
-      };
-    } else {
-      const textContent = typeof body.contentText === "string" ? body.contentText.trim() : "";
-      if (!textContent) {
-        return c.json(
-          { error: kind === "photo" ? "Please upload an image file" : "Content body is required" },
-          400,
-        );
-      }
-      const teaser = `${textContent.slice(0, 140)}${textContent.length > 140 ? "…" : ""}`;
-      newItem = {
-        id: `item-${slug}`,
-        slug,
-        title,
-        creatorName,
-        creatorAddress,
-        kind,
-        accessMode,
-        pricing,
-        summary,
-        mimeType: kind === "dataset" ? "application/json" : "text/markdown",
-        autographTier: "metadata",
-        previewPayload: { teaser },
-        fullContent: textContent,
-        originalSha256: createHash("sha256").update(textContent).digest("hex"),
-      };
-    }
+    const newItem: SeededCatalogItem = {
+      id: `item-${slug}`,
+      slug,
+      title,
+      creatorName,
+      creatorAddress,
+      kind,
+      accessMode,
+      pricing,
+      summary,
+      shelf: platform.shelfOf?.(c, { create: true }),
+      ...upload,
+    };
 
     await store.createItem(newItem);
 
@@ -597,7 +513,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get("/api/items/:slug/preview", async (c) => {
     await ensureSeeded();
     const item = await store.getItemBySlug(c.req.param("slug"));
-    if (!item) {
+    if (!item || !canSee(c, item)) {
       return c.json({ error: "Item not found" }, 404);
     }
     return c.json({
@@ -619,82 +535,48 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get("/api/items/:slug", async (c) => {
     await ensureSeeded();
     const item = await store.getItemBySlug(c.req.param("slug"));
-    if (!item) {
+    if (!item || !canSee(c, item)) {
       return c.json({ error: "Item not found" }, 404);
     }
 
-    // 1. Check Unlock-Once Entitlement Token (or persisted DB entitlement via X-Payer-Address)
+    // 1. Buyers open what they own for free, if they show that the account is theirs: with the token
+    // from the purchase, or by signing in. A copy names its buyer, so the address isn't enough.
     const payerHeader = c.req.header(X402_HEADERS.payerAddress);
     const entitlementHeader = c.req.header(X402_HEADERS.entitlementToken);
-    if (item.accessMode === "unlock_once" && entitlementHeader) {
-      const verified = verifyEntitlementToken(entitlementHeader);
-      const payerMatches = !payerHeader || verified?.buyerAddress === payerHeader;
-      if (verified && verified.itemSlug === item.slug && payerMatches) {
-        const record = await store.getEntitlement(item.slug, verified.buyerAddress);
-        if (record) {
-          const etag = `"ink402-${record.autographId}"`;
-          c.header("ETag", etag);
-          c.header("Cache-Control", "private, max-age=300, stale-while-revalidate=86400");
-          c.header("Vary", `${X402_HEADERS.payerAddress}, ${X402_HEADERS.entitlementToken}`);
-          if (c.req.header("if-none-match") === etag) {
-            return c.body(null, 304);
-          }
-          const existingAutograph = await store.getAutograph(record.autographId);
-          const { stampedContent } = await stampContentWithAutographAsync(
-            item,
-            verified.buyerAddress,
-            record.txHash,
-            record.autographId,
-          );
-          const mediaUrl = resolveBinaryMediaUrl(item, record.autographId);
-          return c.json({
-            item: {
-              slug: item.slug,
-              title: item.title,
-              kind: item.kind,
-              mimeType: item.mimeType,
-              accessMode: item.accessMode,
-            },
-            content: mediaUrl ? "" : stampedContent,
-            mediaUrl,
-            reusedEntitlement: true,
-            autograph: existingAutograph,
-          });
+    const paymentHeader = c.req.header(X402_HEADERS.paymentSignature);
+    if (item.accessMode === "unlock_once" && !paymentHeader) {
+      const verified = entitlementHeader ? verifyEntitlementToken(entitlementHeader) : null;
+      const buyer =
+        verified?.itemSlug === item.slug && (!payerHeader || verified.buyerAddress === payerHeader)
+          ? verified.buyerAddress
+          : payerHeader;
+      const record = buyer ? await store.getEntitlement(item.slug, buyer) : null;
+      if (record && buyer) {
+        if (buyer !== verified?.buyerAddress && !(await isSignedIn(c, store, buyer))) {
+          return c.json({ error: "You own this. Sign in to open it.", owned: true }, 401);
         }
-      }
-    }
-
-    // Also honor persisted DB entitlement by X-Payer-Address (so buyers keep access even across devices)
-    if (item.accessMode === "unlock_once" && payerHeader) {
-      const record = await store.getEntitlement(item.slug, payerHeader);
-      if (record) {
         const etag = `"ink402-${record.autographId}"`;
         c.header("ETag", etag);
         c.header("Cache-Control", "private, max-age=300, stale-while-revalidate=86400");
-        c.header("Vary", `${X402_HEADERS.payerAddress}, ${X402_HEADERS.entitlementToken}`);
+        c.header("Vary", `${X402_HEADERS.payerAddress}, ${X402_HEADERS.entitlementToken}, Cookie`);
         if (c.req.header("if-none-match") === etag) {
           return c.body(null, 304);
         }
         const existingAutograph = await store.getAutograph(record.autographId);
-        const { stampedContent } = await stampContentWithAutographAsync(
+        const { stampedContent } = await platform.stamp(
           item,
-          payerHeader,
+          buyer,
           record.txHash,
           record.autographId,
         );
-        const mediaUrl = resolveBinaryMediaUrl(item, record.autographId);
+        const mediaUrl = platform.mediaUrl?.(item, record.autographId);
         return c.json({
-          item: {
-            slug: item.slug,
-            title: item.title,
-            kind: item.kind,
-            mimeType: item.mimeType,
-            accessMode: item.accessMode,
-          },
+          item: describeItem(item),
           content: mediaUrl ? "" : stampedContent,
           mediaUrl,
           reusedEntitlement: true,
           autograph: existingAutograph,
+          entitlementToken: createEntitlementToken(item.slug, buyer),
         });
       }
     }
@@ -708,7 +590,6 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     // 2. No payment signature yet -> return HTTP 402 Payment Required + PAYMENT-REQUIRED header
-    const paymentHeader = c.req.header(X402_HEADERS.paymentSignature);
     if (!paymentHeader) {
       const challenge = buildPaymentRequiredChallenge(item, c.req.url);
       const accept = challenge.accepts[0];
@@ -725,6 +606,7 @@ export function createApp(options: CreateAppOptions = {}) {
           const built = await relayer.buildPasskeyAuthChallenge({
             smartAccountAddress: payerAddress,
             creatorSlug: item.slug,
+            publisher: item.creatorAddress,
             amountUsdc: accept.amountUsdc,
             tipUsdc,
             creatorSlugs: seededSlugs,
@@ -745,6 +627,7 @@ export function createApp(options: CreateAppOptions = {}) {
           const built = await relayer.buildAgentVaultSpendTx({
             agentAddress: payerAddress,
             creatorSlug: item.slug,
+            publisher: item.creatorAddress,
             amountUsdc: accept.amountUsdc,
             tipUsdc,
             creatorSlugs: seededSlugs,
@@ -768,6 +651,7 @@ export function createApp(options: CreateAppOptions = {}) {
           const built = await relayer.buildGaslessPaymentTxXdr({
             buyerAddress: payerAddress,
             creatorSlug: item.slug,
+            publisher: item.creatorAddress,
             amountUsdc: accept.amountUsdc,
             tipUsdc,
             clearSignOnly: signerKind === "ledger-clear",
@@ -827,6 +711,7 @@ export function createApp(options: CreateAppOptions = {}) {
             webauthn: payload.webauthn,
             smartAccountAddress: payload.payer,
             creatorSlug: item.slug,
+            publisher: item.creatorAddress,
             expectedAmountUsdc,
             signatureExpirationLedger: payload.expirationLedger,
             creatorSlugs: seededSlugs,
@@ -835,6 +720,7 @@ export function createApp(options: CreateAppOptions = {}) {
           settled = await relayer.settleGaslessPaymentXdr({
             signedInnerTxXdr: payload.signedTransactionXdr,
             creatorSlug: item.slug,
+            publisher: item.creatorAddress,
             expectedAmountUsdc,
             creatorSlugs: seededSlugs,
           });
@@ -852,8 +738,11 @@ export function createApp(options: CreateAppOptions = {}) {
         return c.json({ error: msg }, 402);
       }
 
-      const { stampedContent, autographId, autographedSha256 } =
-        await stampContentWithAutographAsync(item, settled.payer, settled.txHash);
+      const { stampedContent, autographId, autographedSha256 } = await platform.stamp(
+        item,
+        settled.payer,
+        settled.txHash,
+      );
 
       const settledAtIso = new Date().toISOString();
       const autograph: AutographRecord = {
@@ -878,6 +767,9 @@ export function createApp(options: CreateAppOptions = {}) {
         autographId,
         grantedAtIso: settledAtIso,
       });
+
+      // The payment was signed with the account's key, and that is as good as signing in.
+      await startSession(c, store, settled.payer);
 
       const receipt: PaymentReceipt = {
         success: true,
@@ -907,15 +799,9 @@ export function createApp(options: CreateAppOptions = {}) {
 
       c.header(X402_HEADERS.paymentResponse, encodeHeaderJson(receipt));
 
-      const mediaUrl = resolveBinaryMediaUrl(item, autographId);
+      const mediaUrl = platform.mediaUrl?.(item, autographId);
       return c.json({
-        item: {
-          slug: item.slug,
-          title: item.title,
-          kind: item.kind,
-          mimeType: item.mimeType,
-          accessMode: item.accessMode,
-        },
+        item: describeItem(item),
         content: mediaUrl ? "" : stampedContent,
         mediaUrl,
         reusedEntitlement: false,
@@ -931,7 +817,7 @@ export function createApp(options: CreateAppOptions = {}) {
       item,
       usedNonces: simUsedNonces,
       demoWallets: simDemoWallets,
-      useSidecar: process.env.INK402_SIM_PERSIST === "1",
+      stamp: process.env.INK402_SIM_PERSIST === "1" ? platform.stamp : undefined,
     });
 
     if (!result.ok) {
@@ -942,7 +828,7 @@ export function createApp(options: CreateAppOptions = {}) {
       0,
       Number.parseInt(process.env.INK402_SIM_SETTLE_MS ?? "0", 10) || 0,
     );
-    const mediaUrl = resolveBinaryMediaUrl(item, result.autograph.autographId);
+    const mediaUrl = platform.mediaUrl?.(item, result.autograph.autographId);
 
     if (simSettleMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, simSettleMs));
@@ -970,13 +856,7 @@ export function createApp(options: CreateAppOptions = {}) {
     c.header(X402_HEADERS.paymentResponse, encodeHeaderJson(finalSimReceipt));
 
     return c.json({
-      item: {
-        slug: item.slug,
-        title: item.title,
-        kind: item.kind,
-        mimeType: item.mimeType,
-        accessMode: item.accessMode,
-      },
+      item: describeItem(item),
       content: mediaUrl ? "" : result.stampedContent,
       mediaUrl,
       reusedEntitlement: false,

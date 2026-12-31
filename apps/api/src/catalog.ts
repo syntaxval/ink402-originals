@@ -2,30 +2,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AccessMode, MediaKind, PricingRule } from "@ink402/shared";
+import type { SeededCatalogItem } from "./store.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MATTERHORN_MASTER_BYTES = readFileSync(join(__dirname, "../assets/matterhorn-master.png"));
 const MATTERHORN_PREVIEW_BYTES = readFileSync(join(__dirname, "../assets/matterhorn-preview.png"));
-
-export interface SeededCatalogItem {
-  id: string;
-  slug: string;
-  title: string;
-  creatorName: string;
-  creatorAddress: string;
-  kind: MediaKind;
-  accessMode: AccessMode;
-  pricing: PricingRule;
-  summary: string;
-  mimeType: string;
-  autographTier: "metadata" | "perceptual";
-  previewPayload: Record<string, unknown>;
-  fullContent: string;
-  binaryMaster?: Uint8Array;
-  originalSha256: string;
-  archived?: boolean;
-}
 
 function sha256(content: string | Uint8Array): string {
   return createHash("sha256").update(content).digest("hex");

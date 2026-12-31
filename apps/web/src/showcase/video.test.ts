@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { Purchase } from "./purchases.js";
-import { bitsOf, type Manifest, matchVideo, piecesFor } from "./video.js";
+import { bitsOf, closestCopy, type Manifest, piecesFor, slicesFrom } from "./video.js";
 
 const BOB = "b0b5ca4e1eaf0402";
-const sold = ["a11ce0f3916d2b58", BOB].map((autographId) => ({ autographId }) as Purchase);
+const sold = ["a11ce0f3916d2b58", BOB].map((autographId) => ({ autographId }));
 const levelA = Array.from({ length: 64 }, (_, i) => (i % 5) - 4);
 const levelB = levelA.map((level) => level + 6);
 const levelsOf = (id: string) =>
@@ -37,13 +36,13 @@ describe("the signed film", () => {
   it("names the buyer, also with a few wrong slices", () => {
     const levels = levelsOf(BOB);
     for (const i of [3, 20, 41, 60]) levels[i] = bitsOf(BOB)[i] ? -20 : 20;
-    const match = matchVideo(levels, { levelA, levelB }, sold);
-    expect(match.purchase?.autographId).toBe(BOB);
+    const match = closestCopy(slicesFrom(levels, { levelA, levelB }), sold);
+    expect(match.copy?.autographId).toBe(BOB);
     expect(match.confidence).toBe(60 / 64);
   });
 
   it("names nobody when the copy was never sold", () => {
     const levels = levelsOf("0123456789abcdef");
-    expect(matchVideo(levels, { levelA, levelB }, sold).purchase).toBeNull();
+    expect(closestCopy(slicesFrom(levels, { levelA, levelB }), sold).copy).toBeNull();
   });
 });

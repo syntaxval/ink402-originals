@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Keypair } from "@stellar/stellar-sdk";
-import { PostgresStore } from "../store.js";
+import { PostgresStore } from "../postgres-store.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WASM_PATH = join(

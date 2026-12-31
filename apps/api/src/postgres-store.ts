@@ -1,0 +1,515 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { AccessMode, MediaKind, PricingRule } from "@ink402/shared";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { DEMO_CATALOG } from "./catalog.js";
+import { createDbClient, type Ink402Db } from "./db/client.js";
+import {
+  autographs,
+  entitlements,
+  items,
+  systemAccounts,
+  userProfiles,
+  userSessions,
+} from "./db/schema.js";
+import type {
+  AttestationStatus,
+  Ink402Store,
+  ItemSalesStats,
+  ItemUpdatePatch,
+  SeededCatalogItem,
+  SystemAccountRecord,
+  UpsertUserProfileInput,
+  UserProfileRecord,
+  UserSessionRecord,
+} from "./store.js";
+import type { AutographRecord, EntitlementRecord } from "./x402.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const UPLOADS_DIR = join(__dirname, "../../../.data/uploads");
+
+export const DEMO_SEED_STATE_ROLE = "demo_catalog_seed_state";
+
+/** Real PostgreSQL store backed by Drizzle ORM + local disk storage for binary masters. */
+export class PostgresStore implements Ink402Store {
+  private readonly db: Ink402Db;
+  private readonly sqlClient: ReturnType<typeof createDbClient>["sql"];
+
+  constructor(connectionString?: string) {
+    const client = createDbClient(connectionString);
+    this.db = client.db;
+    this.sqlClient = client.sql;
+  }
+
+  async close(): Promise<void> {
+    await this.sqlClient.end();
+  }
+
+  private rowToCatalogItem(row: typeof items.$inferSelect): SeededCatalogItem {
+    let binaryMaster: Uint8Array | undefined;
+    let fullContent = row.contentText ?? "";
+
+    if (row.storagePath) {
+      try {
+        const bytes = readFileSync(row.storagePath);
+        binaryMaster = new Uint8Array(bytes);
+        fullContent = `data:${row.mimeType};base64,${bytes.toString("base64")}`;
+      } catch {
+        // Fallback to seeded master if file moved
+        const seeded = DEMO_CATALOG.find((s) => s.slug === row.slug);
+        if (seeded?.binaryMaster) {
+          binaryMaster = seeded.binaryMaster;
+          fullContent = seeded.fullContent;
+        }
+      }
+    }
+
+    return {
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      creatorName: row.creatorName,
+      creatorAddress: row.creatorAddress,
+      kind: row.kind as MediaKind,
+      accessMode: row.accessMode as AccessMode,
+      pricing: row.pricingJson as PricingRule,
+      summary: row.summary,
+      mimeType: row.mimeType,
+      autographTier: row.autographTier as "metadata" | "perceptual",
+      previewPayload: (row.previewPayloadJson ?? {}) as Record<string, unknown>,
+      fullContent,
+      binaryMaster,
+      originalSha256: row.originalSha256,
+      archived: row.archived,
+    };
+  }
+
+  async seedDefaultsIfEmpty() {
+    await this.db.execute(
+      sql`ALTER TABLE items ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false`,
+    );
+    const seedState = await this.getSystemAccount(DEMO_SEED_STATE_ROLE);
+    if (seedState?.publicKey === "cleared") {
+      return;
+    }
+    await this.seedDemoCatalog();
+  }
+
+  async seedDemoCatalog(): Promise<{ inserted: string[]; existing: string[] }> {
+    mkdirSync(UPLOADS_DIR, { recursive: true });
+    const inserted: string[] = [];
+    const existingSlugs: string[] = [];
+
+    for (const item of DEMO_CATALOG) {
+      const existing = await this.db
+        .select({ slug: items.slug })
+        .from(items)
+        .where(eq(items.slug, item.slug))
+        .limit(1);
+
+      if (existing.length > 0) {
+        existingSlugs.push(item.slug);
+        continue;
+      }
+
+      let storagePath: string | null = null;
+      if (item.binaryMaster) {
+        storagePath = join(UPLOADS_DIR, `${item.slug}.png`);
+        writeFileSync(storagePath, item.binaryMaster);
+      }
+
+      await this.db.insert(items).values({
+        slug: item.slug,
+        id: item.id,
+        title: item.title,
+        creatorName: item.creatorName,
+        creatorAddress: item.creatorAddress,
+        kind: item.kind,
+        accessMode: item.accessMode,
+        pricingJson: item.pricing,
+        summary: item.summary,
+        mimeType: item.mimeType,
+        autographTier: item.autographTier,
+        previewPayloadJson: item.previewPayload,
+        originalSha256: item.originalSha256,
+        contentText: item.binaryMaster ? null : item.fullContent,
+        storagePath,
+      });
+      inserted.push(item.slug);
+    }
+
+    await this.saveSystemAccount({
+      role: DEMO_SEED_STATE_ROLE,
+      publicKey: "seeded",
+      secretKey: "n/a",
+      creationTxHash: null,
+    });
+
+    return { inserted, existing: existingSlugs };
+  }
+
+  async getSystemAccount(role: string) {
+    const rows = await this.db
+      .select()
+      .from(systemAccounts)
+      .where(eq(systemAccounts.role, role))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      role: row.role,
+      publicKey: row.publicKey,
+      secretKey: row.secretKey,
+      creationTxHash: row.creationTxHash,
+    };
+  }
+
+  async saveSystemAccount(record: SystemAccountRecord) {
+    await this.db
+      .insert(systemAccounts)
+      .values({
+        role: record.role,
+        publicKey: record.publicKey,
+        secretKey: record.secretKey,
+        creationTxHash: record.creationTxHash,
+      })
+      .onConflictDoUpdate({
+        target: systemAccounts.role,
+        set: {
+          publicKey: record.publicKey,
+          secretKey: record.secretKey,
+          creationTxHash: record.creationTxHash,
+        },
+      });
+  }
+
+  async listItems(options?: { includeArchived?: boolean }) {
+    const rows = options?.includeArchived
+      ? await this.db.select().from(items).orderBy(desc(items.createdAt))
+      : await this.db
+          .select()
+          .from(items)
+          .where(eq(items.archived, false))
+          .orderBy(desc(items.createdAt));
+    return rows.map((r) => this.rowToCatalogItem(r));
+  }
+
+  async getItemBySlug(slug: string) {
+    const rows = await this.db.select().from(items).where(eq(items.slug, slug)).limit(1);
+    const row = rows[0];
+    return row ? this.rowToCatalogItem(row) : null;
+  }
+
+  async updateItem(slug: string, patch: ItemUpdatePatch) {
+    const setValues: Partial<typeof items.$inferInsert> = {};
+    if (patch.title !== undefined) setValues.title = patch.title;
+    if (patch.summary !== undefined) setValues.summary = patch.summary;
+    if (patch.pricing !== undefined) setValues.pricingJson = patch.pricing;
+    if (patch.archived !== undefined) setValues.archived = patch.archived;
+    if (Object.keys(setValues).length === 0) {
+      return this.getItemBySlug(slug);
+    }
+    const updatedRows = await this.db
+      .update(items)
+      .set(setValues)
+      .where(eq(items.slug, slug))
+      .returning();
+    const row = updatedRows[0];
+    return row ? this.rowToCatalogItem(row) : null;
+  }
+
+  async getItemSalesStats() {
+    const rows = await this.db
+      .select({
+        itemSlug: entitlements.itemSlug,
+        amountUsdc: entitlements.amountUsdc,
+        grantedAt: entitlements.grantedAt,
+      })
+      .from(entitlements);
+    const agg: Record<string, { count: number; total: number; last: string | null }> = {};
+    for (const r of rows) {
+      const entry = agg[r.itemSlug] ?? { count: 0, total: 0, last: null };
+      entry.count += 1;
+      entry.total += Number(r.amountUsdc) || 0;
+      const iso = r.grantedAt.toISOString();
+      if (!entry.last || iso > entry.last) {
+        entry.last = iso;
+      }
+      agg[r.itemSlug] = entry;
+    }
+    const out: Record<string, ItemSalesStats> = {};
+    for (const [slug, s] of Object.entries(agg)) {
+      out[slug] = {
+        salesCount: s.count,
+        totalRevenueUsdc: s.total.toFixed(2),
+        lastSaleAtIso: s.last,
+      };
+    }
+    return out;
+  }
+
+  async createItem(item: SeededCatalogItem) {
+    mkdirSync(UPLOADS_DIR, { recursive: true });
+    let storagePath: string | null = null;
+    if (item.binaryMaster) {
+      const ext = item.mimeType === "image/jpeg" ? "jpg" : "png";
+      storagePath = join(UPLOADS_DIR, `${item.slug}.${ext}`);
+      writeFileSync(storagePath, item.binaryMaster);
+    }
+
+    await this.db.insert(items).values({
+      slug: item.slug,
+      id: item.id,
+      title: item.title,
+      creatorName: item.creatorName,
+      creatorAddress: item.creatorAddress,
+      kind: item.kind,
+      accessMode: item.accessMode,
+      pricingJson: item.pricing,
+      summary: item.summary,
+      mimeType: item.mimeType,
+      autographTier: item.autographTier,
+      previewPayloadJson: item.previewPayload,
+      originalSha256: item.originalSha256,
+      contentText: item.binaryMaster ? null : item.fullContent,
+      storagePath,
+    });
+
+    return item;
+  }
+
+  async hasNonce(nonce: string) {
+    const rows = await this.db
+      .select({ id: entitlements.id })
+      .from(entitlements)
+      .where(eq(entitlements.nonce, nonce))
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async getEntitlement(itemSlug: string, buyerAddress: string) {
+    const rows = await this.db
+      .select()
+      .from(entitlements)
+      .where(and(eq(entitlements.itemSlug, itemSlug), eq(entitlements.buyerAddress, buyerAddress)))
+      .orderBy(desc(entitlements.grantedAt))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      itemSlug: row.itemSlug,
+      buyerAddress: row.buyerAddress,
+      txHash: row.txHash,
+      nonce: row.nonce,
+      amountUsdc: row.amountUsdc,
+      autographId: row.autographId,
+      grantedAtIso: row.grantedAt.toISOString(),
+    };
+  }
+
+  async listUnlockedSlugs(buyerAddress: string) {
+    const rows = await this.db
+      .select({ itemSlug: entitlements.itemSlug })
+      .from(entitlements)
+      .where(eq(entitlements.buyerAddress, buyerAddress));
+    return Array.from(new Set(rows.map((r) => r.itemSlug)));
+  }
+
+  async saveEntitlement(record: EntitlementRecord) {
+    await this.db.insert(entitlements).values({
+      itemSlug: record.itemSlug,
+      buyerAddress: record.buyerAddress,
+      txHash: record.txHash,
+      nonce: record.nonce,
+      amountUsdc: record.amountUsdc,
+      autographId: record.autographId,
+    });
+  }
+
+  async saveAutograph(record: AutographRecord) {
+    await this.db
+      .insert(autographs)
+      .values({
+        autographId: record.autographId,
+        itemSlug: record.itemSlug,
+        creatorAddress: record.creatorAddress,
+        buyerAddress: record.buyerAddress,
+        txHash: record.txHash,
+        originalSha256: record.originalSha256,
+        autographedSha256: record.autographedSha256,
+        tier: record.tier,
+      })
+      .onConflictDoNothing();
+  }
+
+  async getAutograph(autographId: string) {
+    const rows = await this.db
+      .select()
+      .from(autographs)
+      .where(eq(autographs.autographId, autographId))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      autographId: row.autographId,
+      itemSlug: row.itemSlug,
+      creatorAddress: row.creatorAddress,
+      buyerAddress: row.buyerAddress,
+      txHash: row.txHash,
+      originalSha256: row.originalSha256,
+      autographedSha256: row.autographedSha256,
+      tier: row.tier as "metadata" | "perceptual",
+      settledAtIso: row.settledAt.toISOString(),
+    };
+  }
+
+  private mapProfileRow(row: typeof userProfiles.$inferSelect): UserProfileRecord {
+    return {
+      walletAddress: row.walletAddress,
+      handle: row.handle,
+      displayName: row.displayName,
+      email: row.email,
+      bio: row.bio,
+      credentialId: row.credentialId,
+      publicKeyHex: row.publicKeyHex,
+      attestationMessage: row.attestationMessage,
+      attestationSignature: row.attestationSignature,
+      attestationStatus: (row.attestationStatus as AttestationStatus) ?? "unverified",
+      anchorTxHash: row.anchorTxHash,
+      createdAtIso: row.createdAt.toISOString(),
+      updatedAtIso: row.updatedAt.toISOString(),
+    };
+  }
+
+  async getUserProfileByWallet(walletAddress: string) {
+    const rows = await this.db
+      .select()
+      .from(userProfiles)
+      .where(eq(userProfiles.walletAddress, walletAddress))
+      .limit(1);
+    return rows[0] ? this.mapProfileRow(rows[0]) : null;
+  }
+
+  async getUserProfileByHandle(handle: string) {
+    const rows = await this.db
+      .select()
+      .from(userProfiles)
+      .where(eq(userProfiles.handle, handle.toLowerCase()))
+      .limit(1);
+    return rows[0] ? this.mapProfileRow(rows[0]) : null;
+  }
+
+  async listAttestedProfiles() {
+    const rows = await this.db.select().from(userProfiles);
+    const out: Record<string, UserProfileRecord> = {};
+    for (const row of rows) {
+      if (row.handle && row.attestationStatus !== "unverified") {
+        out[row.walletAddress] = this.mapProfileRow(row);
+      }
+    }
+    return out;
+  }
+
+  async upsertUserProfile(input: UpsertUserProfileInput) {
+    const existing = await this.getUserProfileByWallet(input.walletAddress);
+    const now = new Date();
+    const nextValues = {
+      walletAddress: input.walletAddress,
+      handle: input.handle !== undefined ? input.handle : (existing?.handle ?? null),
+      displayName:
+        input.displayName !== undefined ? input.displayName : (existing?.displayName ?? null),
+      email: input.email !== undefined ? input.email : (existing?.email ?? null),
+      bio: input.bio !== undefined ? input.bio : (existing?.bio ?? null),
+      credentialId:
+        input.credentialId !== undefined ? input.credentialId : (existing?.credentialId ?? null),
+      publicKeyHex:
+        input.publicKeyHex !== undefined ? input.publicKeyHex : (existing?.publicKeyHex ?? null),
+      attestationMessage:
+        input.attestationMessage !== undefined
+          ? input.attestationMessage
+          : (existing?.attestationMessage ?? null),
+      attestationSignature:
+        input.attestationSignature !== undefined
+          ? input.attestationSignature
+          : (existing?.attestationSignature ?? null),
+      attestationStatus: input.attestationStatus ?? existing?.attestationStatus ?? "unverified",
+      anchorTxHash:
+        input.anchorTxHash !== undefined ? input.anchorTxHash : (existing?.anchorTxHash ?? null),
+      updatedAt: now,
+    };
+
+    const [saved] = await this.db
+      .insert(userProfiles)
+      .values(nextValues)
+      .onConflictDoUpdate({
+        target: userProfiles.walletAddress,
+        set: {
+          handle: nextValues.handle,
+          displayName: nextValues.displayName,
+          email: nextValues.email,
+          bio: nextValues.bio,
+          credentialId: nextValues.credentialId,
+          publicKeyHex: nextValues.publicKeyHex,
+          attestationMessage: nextValues.attestationMessage,
+          attestationSignature: nextValues.attestationSignature,
+          attestationStatus: nextValues.attestationStatus,
+          anchorTxHash: nextValues.anchorTxHash,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    if (!saved) {
+      throw new Error("Failed to persist user profile");
+    }
+    return this.mapProfileRow(saved);
+  }
+
+  async markProfileAnchored(walletAddress: string, anchorTxHash: string) {
+    await this.db
+      .update(userProfiles)
+      .set({
+        attestationStatus: "anchored",
+        anchorTxHash,
+        updatedAt: new Date(),
+      })
+      .where(eq(userProfiles.walletAddress, walletAddress));
+  }
+
+  async createSession(record: UserSessionRecord) {
+    await this.db
+      .insert(userSessions)
+      .values({
+        tokenHash: record.tokenHash,
+        walletAddress: record.walletAddress,
+        credentialId: record.credentialId,
+        expiresAt: new Date(record.expiresAtIso),
+      })
+      .onConflictDoNothing();
+  }
+
+  async getSession(tokenHash: string) {
+    const rows = await this.db
+      .select()
+      .from(userSessions)
+      .where(eq(userSessions.tokenHash, tokenHash))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    if (row.expiresAt.getTime() <= Date.now()) {
+      await this.deleteSession(tokenHash);
+      return null;
+    }
+    return {
+      tokenHash: row.tokenHash,
+      walletAddress: row.walletAddress,
+      credentialId: row.credentialId,
+      expiresAtIso: row.expiresAt.toISOString(),
+    };
+  }
+
+  async deleteSession(tokenHash: string) {
+    await this.db.delete(userSessions).where(eq(userSessions.tokenHash, tokenHash));
+  }
+}

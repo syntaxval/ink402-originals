@@ -95,6 +95,16 @@ describe("wallet-storage", () => {
     expect(state.activeWalletMode).toBe("passkey");
   });
 
+  it("drops the made-up accounts of the first public demo", () => {
+    window.localStorage.setItem(
+      STORAGE_KEYS.passkeyWallet,
+      JSON.stringify({ contractId: "DEMOABC", credentialId: "demo", balanceUsdc: "500.00" }),
+    );
+
+    expect(hydrateWalletState().passkeyWallet).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_KEYS.passkeyWallet)).toBeNull();
+  });
+
   it("clears corrupt JSON entries safely without throwing", () => {
     window.localStorage.setItem(STORAGE_KEYS.passkeyWallet, "{broken-json");
     window.localStorage.setItem(STORAGE_KEYS.entitlements, "not-an-object");

@@ -1,7 +1,12 @@
 import { calculateCurrentPriceUsdc, type PricingRule } from "@ink402/shared";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import type { Platform } from "../platform.js";
 import type { StellarTestnetRelayer } from "../stellar-testnet.js";
-import type { Ink402Store } from "../store.js";
+import type { Ink402Store, SeededCatalogItem } from "../store.js";
+
+/** On a public server you only manage what you published from this browser. */
+export const mayManage = (platform: Platform, c: Context, item: SeededCatalogItem) =>
+  !platform.isPublic || (!!item.shelf && item.shelf === platform.shelfOf?.(c));
 
 export function createStudioRouter(deps: {
   store: Ink402Store;
@@ -9,8 +14,9 @@ export function createStudioRouter(deps: {
   mode: "live" | "simulated";
   seededSlugs: string[];
   ensureSeeded: () => Promise<void>;
+  platform: Platform;
 }) {
-  const { store, relayer, mode, seededSlugs, ensureSeeded } = deps;
+  const { store, relayer, mode, seededSlugs, ensureSeeded, platform } = deps;
   const router = new Hono();
 
   /**
@@ -22,31 +28,33 @@ export function createStudioRouter(deps: {
       store.listItems({ includeArchived: true }),
       store.getItemSalesStats(),
     ]);
-    const studioItems = allItems.map((item) => {
-      const s = stats[item.slug] ?? {
-        salesCount: 0,
-        totalRevenueUsdc: "0.00",
-        lastSaleAtIso: null,
-      };
-      return {
-        id: item.id,
-        slug: item.slug,
-        title: item.title,
-        creatorName: item.creatorName,
-        creatorAddress: item.creatorAddress,
-        kind: item.kind,
-        accessMode: item.accessMode,
-        pricing: item.pricing,
-        currentPriceUsdc: calculateCurrentPriceUsdc(item.pricing),
-        summary: item.summary,
-        previewPayload: item.previewPayload,
-        autographTier: item.autographTier,
-        archived: Boolean(item.archived),
-        salesCount: s.salesCount,
-        totalRevenueUsdc: s.totalRevenueUsdc,
-        lastSaleAtIso: s.lastSaleAtIso,
-      };
-    });
+    const studioItems = allItems
+      .filter((item) => mayManage(platform, c, item))
+      .map((item) => {
+        const s = stats[item.slug] ?? {
+          salesCount: 0,
+          totalRevenueUsdc: "0.00",
+          lastSaleAtIso: null,
+        };
+        return {
+          id: item.id,
+          slug: item.slug,
+          title: item.title,
+          creatorName: item.creatorName,
+          creatorAddress: item.creatorAddress,
+          kind: item.kind,
+          accessMode: item.accessMode,
+          pricing: item.pricing,
+          currentPriceUsdc: calculateCurrentPriceUsdc(item.pricing),
+          summary: item.summary,
+          previewPayload: item.previewPayload,
+          autographTier: item.autographTier,
+          archived: Boolean(item.archived),
+          salesCount: s.salesCount,
+          totalRevenueUsdc: s.totalRevenueUsdc,
+          lastSaleAtIso: s.lastSaleAtIso,
+        };
+      });
     return c.json({ items: studioItems });
   });
 
@@ -58,7 +66,7 @@ export function createStudioRouter(deps: {
     await ensureSeeded();
     const slug = c.req.param("slug");
     const existing = await store.getItemBySlug(slug);
-    if (!existing) {
+    if (!existing || !mayManage(platform, c, existing)) {
       return c.json({ error: "Item not found" }, 404);
     }
     const body = (await c.req.json().catch(() => null)) as {

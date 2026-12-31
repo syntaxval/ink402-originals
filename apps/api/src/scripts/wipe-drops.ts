@@ -13,7 +13,7 @@ import {
   userProfiles,
   userSessions,
 } from "../db/schema.js";
-import { DEMO_SEED_STATE_ROLE } from "../store.js";
+import { DEMO_SEED_STATE_ROLE } from "../postgres-store.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = resolve(__dirname, "../../../../.data");

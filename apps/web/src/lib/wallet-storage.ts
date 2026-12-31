@@ -49,8 +49,16 @@ function readJson<T>(key: string, validate: (val: unknown) => val is T): T | nul
 function isPasskeyWallet(val: unknown): val is PasskeyWalletState {
   if (!val || typeof val !== "object") return false;
   const candidate = val as Partial<PasskeyWalletState>;
-  return typeof candidate.contractId === "string" && typeof candidate.credentialId === "string";
+  return (
+    typeof candidate.contractId === "string" &&
+    typeof candidate.credentialId === "string" &&
+    // The first public demo made up accounts without a passkey.
+    candidate.credentialId !== "demo"
+  );
 }
+
+/** Every account has its own copy of an item, and its own token for it. */
+export const entitlementKey = (address: string, slug: string) => `${address}:${slug}`;
 
 function isAgentSession(val: unknown): val is ActivatedAgentSession {
   if (!val || typeof val !== "object") return false;
@@ -106,6 +114,14 @@ export function persistLedgerMeta(meta: PersistedLedgerMeta): void {
  * address — eliminating first-paint button/theme flashes and duplicate fetches.
  */
 export function hydrateWalletState(): HydratedWalletState {
+  if (typeof window !== "undefined") {
+    try {
+      // Left behind by the first public demo.
+      window.localStorage.removeItem("ink402_showcase_purchases");
+    } catch {
+      // Ignore storage errors
+    }
+  }
   const passkeyWallet = readJson(STORAGE_KEYS.passkeyWallet, isPasskeyWallet);
   const agentSession = readJson(STORAGE_KEYS.agentSession, isAgentSession);
   const ledgerMeta = readJson(STORAGE_KEYS.ledgerMeta, isLedgerMeta);

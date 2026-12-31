@@ -1,4 +1,3 @@
-import type { Purchase } from "./purchases.js";
 import { blockDifference } from "./watermark.js";
 
 /** Written by `services/autograph/make_fragments.py`. */
@@ -70,24 +69,29 @@ export async function signVideo(autographId: string): Promise<Blob> {
   return new Blob(parts, { type: "video/mp4" });
 }
 
-/** The buyer whose order of slices fits the measured levels best, if it fits well enough. */
-export function matchVideo(
+/** Which version of each slice was measured: "0" for A and "1" for B. */
+export function slicesFrom(
   levels: readonly number[],
   { levelA, levelB }: Pick<Manifest, "levelA" | "levelB">,
-  purchases: readonly Purchase[],
-) {
-  const seen = levels.map((level, i) =>
-    level > ((levelA[i] as number) + (levelB[i] as number)) / 2 ? 1 : 0,
-  );
-  let best: { purchase: Purchase | null; agree: number } = { purchase: null, agree: 0 };
-  for (const purchase of purchases) {
-    const agree = bitsOf(purchase.autographId).filter((bit, i) => bit === seen[i]).length;
-    if (agree > best.agree) best = { purchase, agree };
+): string {
+  return levels
+    .map((level, i) => (level > ((levelA[i] as number) + (levelB[i] as number)) / 2 ? "1" : "0"))
+    .join("");
+}
+
+/** The copy whose order of slices fits best, if it fits well enough. The server has the same rule. */
+export function closestCopy<Copy extends { autographId: string }>(
+  slices: string,
+  copies: readonly Copy[],
+): { copy: Copy | null; confidence: number } {
+  let best: { copy: Copy | null; agree: number } = { copy: null, agree: 0 };
+  for (const copy of copies) {
+    const agree = bitsOf(copy.autographId).filter((bit, i) => String(bit) === slices[i]).length;
+    if (agree > best.agree) best = { copy, agree };
   }
   return {
-    purchase: best.agree >= ENOUGH_SLICES ? best.purchase : null,
+    copy: best.agree >= ENOUGH_SLICES ? best.copy : null,
     confidence: best.agree / SLICES,
-    sequence: seen.map((bit) => (bit ? "B" : "A")).join(""),
   };
 }
 
@@ -124,7 +128,8 @@ function averageDifference({ data, width, height }: ImageData): number {
   return -sum / count;
 }
 
-export async function traceVideo(suspect: Blob, purchases: readonly Purchase[]) {
+/** Watch the film and note the version of every slice. Null if it is another film. */
+export async function readSlices(suspect: Blob): Promise<string | null> {
   const { manifest } = await loadMaster();
   const { width, height, seconds, lookAt } = manifest;
   const video = document.createElement("video");
@@ -137,7 +142,7 @@ export async function traceVideo(suspect: Blob, purchases: readonly Purchase[]) 
     video.src = url;
     await ready;
     if (Number.isFinite(video.duration) && Math.abs(video.duration - seconds) > 0.5) {
-      return { purchase: null, confidence: 0, sequence: "" };
+      return null;
     }
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -158,7 +163,7 @@ export async function traceVideo(suspect: Blob, purchases: readonly Purchase[]) 
       }
       levels.push(sum / lookAt.length);
     }
-    return matchVideo(levels, manifest, purchases);
+    return slicesFrom(levels, manifest);
   } finally {
     video.removeAttribute("src");
     video.load();

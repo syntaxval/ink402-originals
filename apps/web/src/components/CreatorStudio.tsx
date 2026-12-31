@@ -148,7 +148,7 @@ export function CreatorStudio({
         timestamp: new Date().toLocaleTimeString(),
         step: "POST /api/items",
         status: 201,
-        summary: `Published "${created.title}" (${created.currentPriceUsdc} USDC, ${created.pricing.type}) to PostgreSQL`,
+        summary: `Published "${created.title}" (${created.currentPriceUsdc} USDC, ${created.pricing.type})`,
       });
       void queryClient.invalidateQueries({ queryKey: ["catalog"] });
       void queryClient.invalidateQueries({ queryKey: ["studio-items"] });
@@ -916,7 +916,8 @@ export function CreatorStudio({
               <div className="flex items-center justify-end gap-2.5 md:col-span-2 pt-2">
                 {SHOWCASE && (
                   <p className="mr-auto text-xs text-slate-400">
-                    Your file stays in this browser, and the drop is gone after a reload.
+                    Only you see this drop, and a photo stays in this browser. Video and audio need
+                    the full app.
                   </p>
                 )}
                 <button

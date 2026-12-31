@@ -2,15 +2,29 @@ import { useMutation } from "@tanstack/react-query";
 import { Loader2, SearchCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AutographVerifyResult } from "../lib/x402-client.js";
-import { SHOP } from "./catalog.js";
-import { leakPicture } from "./pictures.js";
-import { REGULARS, regularsCopy } from "./purchases.js";
-import { signedCopy } from "./server.js";
+import { leakPicture, signPicture } from "./pictures.js";
+import { REGULAR_COPIES, REGULARS } from "./regulars.js";
+import { signVideo } from "./video.js";
 
 const LEAKS = [
-  { slug: "banana-cake", label: "Leak the recipe", change: "cropped, then saved as a JPEG at 60%" },
-  { slug: "matterhorn", label: "Leak the photo", change: "cropped, then saved as a JPEG at 60%" },
-  { slug: "ink402-promo", label: "Leak the film", change: "renamed, but not compressed again" },
+  {
+    slug: "banana-cake",
+    label: "Leak the recipe",
+    picture: "/showcase/recipe-sheet.webp",
+    change: "cropped, then saved as a JPEG at 60%",
+  },
+  {
+    slug: "matterhorn",
+    label: "Leak the photo",
+    picture: "/showcase/photo.jpg",
+    change: "cropped, then saved as a JPEG at 60%",
+  },
+  {
+    slug: "ink402-promo",
+    label: "Leak the film",
+    picture: null,
+    change: "renamed, but not compressed again",
+  },
 ] as const;
 
 interface Leak {
@@ -20,18 +34,15 @@ interface Leak {
   change: string;
 }
 
-async function makeLeak({ slug, change }: (typeof LEAKS)[number]): Promise<Leak> {
-  const leaker = REGULARS[Math.floor(Math.random() * REGULARS.length)] as string;
-  const item = SHOP.find((candidate) => candidate.slug === slug);
-  const purchase = regularsCopy(slug, leaker);
-  const signing = item && purchase && signedCopy(item, purchase.autographId);
-  if (!signing) throw new Error("There is nothing to leak");
-  const copy = await signing;
-  const leaked = item.kind === "video" ? copy : await leakPicture(copy);
-  const file = new File([leaked], item.kind === "video" ? "leak.mp4" : "leak.jpg", {
-    type: leaked.type,
-  });
-  return { file, url: URL.createObjectURL(file), leaker, change };
+async function makeLeak({ slug, picture, change }: (typeof LEAKS)[number]): Promise<Leak> {
+  const copies = REGULAR_COPIES.filter((copy) => copy.slug === slug);
+  const copy = copies[Math.floor(Math.random() * copies.length)];
+  if (!copy) throw new Error("There is nothing to leak");
+  const leaked = picture
+    ? await leakPicture(await signPicture(picture, copy.autographId))
+    : await signVideo(copy.autographId);
+  const file = new File([leaked], picture ? "leak.jpg" : "leak.mp4", { type: leaked.type });
+  return { file, url: URL.createObjectURL(file), leaker: copy.name, change };
 }
 
 /** One of three buyers leaks their copy. The visitor guesses who, then the reader finds out. */
@@ -60,8 +71,8 @@ export function LeakGame({
     <div className="mb-5 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
       <h4 className="text-sm font-semibold text-slate-100">Who leaked it?</h4>
       <p className="mt-1 text-xs leading-relaxed text-slate-400">
-        Alice, Bob and Carol each bought a copy. Pick a file, and one of them secretly puts theirs
-        online.
+        Alice, Bob and Carol are made up, and each has a signed copy. Pick a file, and one of them
+        secretly puts theirs online.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {LEAKS.map((option) => (

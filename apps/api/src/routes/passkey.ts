@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { resolveRequestRpId } from "../lib/rp-id.js";
+import { startSession } from "../lib/session.js";
 import type { StellarTestnetRelayer } from "../stellar-testnet.js";
 import type { Ink402Store } from "../store.js";
 
@@ -52,6 +53,7 @@ export function createPasskeyRouter(deps: {
         credentialId,
         publicKeyHex,
       });
+      await startSession(c, store, account.contractId, credentialId);
       return c.json({ ...account, rpId: resolveRequestRpId(c) }, 201);
     } catch (err) {
       return c.json(
@@ -198,6 +200,8 @@ export function createPasskeyRouter(deps: {
         ed25519: hasEd25519 ? body.ed25519 : undefined,
         creatorSlugs: seededSlugs,
       });
+      // The contract accepted the signature, so this is somebody who may use the account.
+      await startSession(c, store, c.req.param("contractId"));
       return c.json(result, 201);
     } catch (err) {
       return c.json(

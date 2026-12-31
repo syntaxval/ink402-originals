@@ -1,19 +1,22 @@
-import { createHash, createPublicKey, randomBytes, verify as verifyCrypto } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { getStellarExplorerTxUrl, STELLAR_NETWORKS } from "@ink402/shared";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { type Context, Hono } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { Hono } from "hono";
 import { resolveRequestRpId } from "../lib/rp-id.js";
+import { endSession, readSession, startSession } from "../lib/session.js";
+import type { Platform } from "../platform.js";
 import type { StellarTestnetRelayer } from "../stellar-testnet.js";
 import type { Ink402Store, UserProfileRecord } from "../store.js";
 
-const SESSION_COOKIE_NAME = "ink402_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const CHALLENGE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 const HANDLE_REGEX = /^[a-z0-9_]{3,24}$/;
 
-// Standard 26-byte SPKI DER prefix for uncompressed NIST P-256 (secp256r1) public keys
-const P256_SPKI_PREFIX = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex");
+interface WebAuthnProof {
+  credentialId?: string;
+  signatureBase64: string;
+  authenticatorDataBase64: string;
+  clientDataJsonBase64: string;
+}
 
 interface PendingChallenge {
   walletAddress: string;
@@ -35,13 +38,13 @@ function normalizeHandle(raw: string): string {
   return raw.trim().replace(/^@/, "").toLowerCase();
 }
 
-function verifyWebAuthnAssertion(params: {
+async function verifyWebAuthnAssertion(params: {
   publicKeyHex: string;
   challengeBytes: Buffer;
   signatureBase64: string;
   authenticatorDataBase64: string;
   clientDataJsonBase64: string;
-}): boolean {
+}): Promise<boolean> {
   const pubBytes = Buffer.from(params.publicKeyHex, "hex");
   if (pubBytes.length !== 65 || pubBytes[0] !== 0x04) return false;
 
@@ -62,10 +65,10 @@ function verifyWebAuthnAssertion(params: {
 
   const clientDataHash = createHash("sha256").update(clientData).digest();
   const signedData = Buffer.concat([authData, clientDataHash]);
-  const spkiDer = Buffer.concat([P256_SPKI_PREFIX, pubBytes]);
-  const keyObj = createPublicKey({ key: spkiDer, format: "der", type: "spki" });
-
-  return verifyCrypto("sha256", signedData, { key: keyObj, dsaEncoding: "ieee-p1363" }, sigBytes);
+  // WebCrypto, because Cloudflare's version of node:crypto can't check this kind of signature.
+  const curve = { name: "ECDSA", namedCurve: "P-256" };
+  const key = await crypto.subtle.importKey("raw", pubBytes, curve, false, ["verify"]);
+  return crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, sigBytes, signedData);
 }
 
 function formatPublicProfile(profile: UserProfileRecord, includePrivate = false) {
@@ -90,8 +93,9 @@ export function createAccountsRouter(deps: {
   mode: "live" | "simulated";
   seededSlugs: string[];
   ensureSeeded: () => Promise<void>;
+  platform: Platform;
 }) {
-  const { store, relayer, mode, seededSlugs, ensureSeeded } = deps;
+  const { store, relayer, mode, seededSlugs, ensureSeeded, platform } = deps;
   const router = new Hono();
   const challenges = new Map<string, PendingChallenge>();
 
@@ -102,43 +106,53 @@ export function createAccountsRouter(deps: {
     }
   }
 
-  async function resolvePublicKeyHexForWallet(
-    walletAddress: string,
-    credentialId?: string,
-  ): Promise<string | null> {
-    const existing = await store.getUserProfileByWallet(walletAddress);
-    if (existing?.publicKeyHex && (!credentialId || existing.credentialId === credentialId)) {
-      return existing.publicKeyHex;
+  /** The contract knows which devices may sign. A device that was removed there can't sign in. */
+  async function findPublicKey(walletAddress: string, credentialId: string) {
+    if (relayer) {
+      const signers = await relayer.listPasskeySigners(walletAddress, seededSlugs).catch(() => []);
+      const signer = signers.find(
+        ({ kind, signerId }) => kind === "webauthn" && signerId === credentialId,
+      );
+      return signer?.publicKeyHex ?? null;
     }
-    if (mode === "live" && relayer && StrKey.isValidContract(walletAddress)) {
-      try {
-        const signers = await relayer.listPasskeySigners(walletAddress, seededSlugs);
-        const match = credentialId
-          ? signers.find((s) => s.kind === "webauthn" && s.signerId === credentialId)
-          : signers.find((s) => s.kind === "webauthn");
-        if (match) return match.publicKeyHex;
-      } catch {
-        return existing?.publicKeyHex ?? null;
-      }
-    }
-    return existing?.publicKeyHex ?? null;
+    const profile = await store.getUserProfileByWallet(walletAddress);
+    return profile?.credentialId === credentialId ? profile.publicKeyHex : null;
   }
 
-  async function issueSessionCookie(
-    c: Context,
+  /** Check that the owner of the account signed this challenge. Null if not. */
+  async function checkSignature(
     walletAddress: string,
-    credentialId: string | null,
-  ) {
-    const rawToken = randomBytes(32).toString("base64url");
-    const tokenHash = sha256Hex(rawToken);
-    const expiresAtIso = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-    await store.createSession({ tokenHash, walletAddress, credentialId, expiresAtIso });
-    setCookie(c, SESSION_COOKIE_NAME, rawToken, {
-      httpOnly: true,
-      sameSite: "Lax",
-      path: "/",
-      maxAge: SESSION_TTL_SECONDS,
-    });
+    challengeHex: string,
+    proof: { webauthn?: WebAuthnProof; ed25519SignatureBase64?: unknown } | null,
+  ): Promise<{
+    signature: string;
+    credentialId: string | null;
+    publicKeyHex: string | null;
+  } | null> {
+    const challengeBytes = Buffer.from(challengeHex, "hex");
+    if (StrKey.isValidContract(walletAddress)) {
+      const webauthn = proof?.webauthn;
+      if (!webauthn?.signatureBase64 || !webauthn.credentialId) return null;
+      const publicKeyHex = await findPublicKey(walletAddress, webauthn.credentialId);
+      if (!publicKeyHex) return null;
+      const isValid = await verifyWebAuthnAssertion({ ...webauthn, publicKeyHex, challengeBytes });
+      return isValid
+        ? {
+            signature: webauthn.signatureBase64,
+            credentialId: webauthn.credentialId,
+            publicKeyHex,
+          }
+        : null;
+    }
+    const signature = proof?.ed25519SignatureBase64;
+    if (typeof signature !== "string") return null;
+    try {
+      const key = Keypair.fromPublicKey(walletAddress);
+      const isValid = key.verify(challengeBytes, Buffer.from(signature, "base64"));
+      return isValid ? { signature, credentialId: null, publicKeyHex: null } : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Step 1: Request a one-time cryptographic challenge for Sign-In or Handle Attestation. */
@@ -207,13 +221,7 @@ export function createAccountsRouter(deps: {
       email?: unknown;
       bio?: unknown;
       challengeHex?: unknown;
-      publicKeyHex?: unknown;
-      webauthn?: {
-        credentialId?: string;
-        signatureBase64: string;
-        authenticatorDataBase64: string;
-        clientDataJsonBase64: string;
-      };
+      webauthn?: WebAuthnProof;
       ed25519SignatureBase64?: unknown;
     } | null;
 
@@ -242,52 +250,8 @@ export function createAccountsRouter(deps: {
       return c.json({ error: `@${handle} is already claimed by another wallet` }, 409);
     }
 
-    const challengeBytes = Buffer.from(challengeHex, "hex");
-    let verified = false;
-    let attestationSignature = "";
-    let credentialId: string | null = null;
-    let resolvedPubKeyHex: string | null = null;
-
-    if (StrKey.isValidContract(walletAddress)) {
-      if (!body?.webauthn?.signatureBase64) {
-        return c.json({ error: "Passkey WebAuthn assertion is required for C... wallets" }, 400);
-      }
-      credentialId = body.webauthn.credentialId ?? null;
-      resolvedPubKeyHex =
-        (await resolvePublicKeyHexForWallet(walletAddress, credentialId ?? undefined)) ??
-        (typeof body.publicKeyHex === "string" && /^04[0-9a-f]{128}$/i.test(body.publicKeyHex)
-          ? body.publicKeyHex
-          : null);
-      if (!resolvedPubKeyHex) {
-        return c.json(
-          { error: "Could not resolve registered P-256 public key for this Passkey Smart Account" },
-          400,
-        );
-      }
-      verified = verifyWebAuthnAssertion({
-        publicKeyHex: resolvedPubKeyHex,
-        challengeBytes,
-        signatureBase64: body.webauthn.signatureBase64,
-        authenticatorDataBase64: body.webauthn.authenticatorDataBase64,
-        clientDataJsonBase64: body.webauthn.clientDataJsonBase64,
-      });
-      attestationSignature = body.webauthn.signatureBase64;
-    } else if (StrKey.isValidEd25519PublicKey(walletAddress)) {
-      const sigB64 =
-        typeof body?.ed25519SignatureBase64 === "string" ? body.ed25519SignatureBase64.trim() : "";
-      if (!sigB64) {
-        return c.json({ error: "ed25519SignatureBase64 is required for G... wallets" }, 400);
-      }
-      try {
-        const kp = Keypair.fromPublicKey(walletAddress);
-        verified = kp.verify(challengeBytes, Buffer.from(sigB64, "base64"));
-        attestationSignature = sigB64;
-      } catch {
-        verified = false;
-      }
-    }
-
-    if (!verified) {
+    const signed = await checkSignature(walletAddress, challengeHex, body);
+    if (!signed) {
       return c.json({ error: "Cryptographic signature verification failed" }, 401);
     }
 
@@ -296,7 +260,8 @@ export function createAccountsRouter(deps: {
         ? body.displayName.trim().slice(0, 64)
         : `@${handle}`;
     const email =
-      typeof body?.email === "string" && body.email.trim().length > 0
+      // A public demo has no use for the addresses of strangers.
+      !platform.isPublic && typeof body?.email === "string" && body.email.trim().length > 0
         ? body.email.trim().toLowerCase().slice(0, 120)
         : null;
     const bio =
@@ -311,24 +276,27 @@ export function createAccountsRouter(deps: {
       displayName,
       email,
       bio,
-      credentialId,
-      publicKeyHex: resolvedPubKeyHex,
+      ...(signed.credentialId
+        ? { credentialId: signed.credentialId, publicKeyHex: signed.publicKeyHex }
+        : {}),
       attestationMessage: pending.statement,
-      attestationSignature,
+      attestationSignature: signed.signature,
       attestationStatus: "attested",
       anchorTxHash: null,
     });
 
-    await issueSessionCookie(c, walletAddress, credentialId);
+    await startSession(c, store, walletAddress, signed.credentialId);
 
     // 2. Background (~5s): anchor handle commitment on Stellar Testnet with $0 gas
     if (mode === "live" && relayer) {
-      void relayer
-        .anchorHandleAttestation(handle, walletAddress, seededSlugs)
-        .then(({ txHash }) => store.markProfileAnchored(walletAddress, txHash))
-        .catch((err) => {
-          console.warn(`[accounts] Background handle anchor failed for @${handle}:`, err);
-        });
+      platform.later(
+        relayer
+          .anchorHandleAttestation(handle, walletAddress, seededSlugs)
+          .then(({ txHash }) => store.markProfileAnchored(walletAddress, txHash))
+          .catch((err) => {
+            console.warn(`[accounts] Background handle anchor failed for @${handle}:`, err);
+          }),
+      );
     }
 
     return c.json(
@@ -341,23 +309,41 @@ export function createAccountsRouter(deps: {
     );
   });
 
+  /** Show that an account is yours, for example to open what it bought on another device. */
+  router.post("/signin", async (c) => {
+    pruneExpiredChallenges();
+    const body = (await c.req.json().catch(() => null)) as {
+      challengeHex?: unknown;
+      webauthn?: WebAuthnProof;
+      ed25519SignatureBase64?: unknown;
+    } | null;
+    const challengeHex = typeof body?.challengeHex === "string" ? body.challengeHex : "";
+    const pending = challenges.get(challengeHex);
+    if (pending?.action !== "signin") {
+      return c.json({ error: "Challenge expired or invalid. Please try again." }, 400);
+    }
+    challenges.delete(challengeHex);
+    const signed = await checkSignature(pending.walletAddress, challengeHex, body);
+    if (!signed) return c.json({ error: "That signature doesn't fit this account" }, 401);
+    await startSession(c, store, pending.walletAddress, signed.credentialId);
+    return c.json({ walletAddress: pending.walletAddress });
+  });
+
   /** Read current authenticated profile (from HttpOnly session cookie or ?wallet= lookup). */
   router.get("/me", async (c) => {
     await ensureSeeded();
-    const rawCookie = getCookie(c, SESSION_COOKIE_NAME);
-    if (rawCookie) {
-      const session = await store.getSession(sha256Hex(rawCookie));
-      if (session) {
-        const profile = await store.getUserProfileByWallet(session.walletAddress);
-        return c.json({
-          authenticated: true,
-          walletAddress: session.walletAddress,
-          profile: profile ? formatPublicProfile(profile, true) : null,
-        });
-      }
+    const session = await readSession(c, store);
+    const walletParam = c.req.query("wallet")?.trim();
+    // Signed in as one account, but looking at another one.
+    if (session && (!walletParam || walletParam === session.walletAddress)) {
+      const profile = await store.getUserProfileByWallet(session.walletAddress);
+      return c.json({
+        authenticated: true,
+        walletAddress: session.walletAddress,
+        profile: profile ? formatPublicProfile(profile, true) : null,
+      });
     }
 
-    const walletParam = c.req.query("wallet")?.trim();
     if (walletParam && isValidStellarWallet(walletParam)) {
       const profile = await store.getUserProfileByWallet(walletParam);
       return c.json({
@@ -393,10 +379,8 @@ export function createAccountsRouter(deps: {
   /** Update optional profile metadata (displayName, email, bio) for the signed-in session. */
   router.patch("/profile", async (c) => {
     await ensureSeeded();
-    const rawCookie = getCookie(c, SESSION_COOKIE_NAME);
-    if (!rawCookie) return c.json({ error: "Authentication required" }, 401);
-    const session = await store.getSession(sha256Hex(rawCookie));
-    if (!session) return c.json({ error: "Session expired" }, 401);
+    const session = await readSession(c, store);
+    if (!session) return c.json({ error: "Authentication required" }, 401);
 
     const body = (await c.req.json().catch(() => null)) as {
       displayName?: unknown;
@@ -409,7 +393,7 @@ export function createAccountsRouter(deps: {
       ...(typeof body?.displayName === "string"
         ? { displayName: body.displayName.trim().slice(0, 64) || null }
         : {}),
-      ...(typeof body?.email === "string"
+      ...(typeof body?.email === "string" && !platform.isPublic
         ? { email: body.email.trim().toLowerCase().slice(0, 120) || null }
         : {}),
       ...(typeof body?.bio === "string" ? { bio: body.bio.trim().slice(0, 240) || null } : {}),
@@ -419,11 +403,7 @@ export function createAccountsRouter(deps: {
   });
 
   router.post("/logout", async (c) => {
-    const rawCookie = getCookie(c, SESSION_COOKIE_NAME);
-    if (rawCookie) {
-      await store.deleteSession(sha256Hex(rawCookie));
-    }
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: "/" });
+    await endSession(c, store);
     return c.json({ ok: true });
   });
 

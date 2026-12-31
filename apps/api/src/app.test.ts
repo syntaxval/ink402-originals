@@ -1,12 +1,12 @@
 import { type PaymentRequiredChallenge, X402_HEADERS } from "@ink402/shared";
 import { SessionKeySigner } from "@ink402/signers";
 import { describe, expect, it } from "vitest";
-import { createApp } from "./app.js";
+import { createNodeApp } from "./node-app.js";
 import { buildAuthChallengeMessage, decodeHeaderJson, encodeHeaderJson } from "./x402.js";
 
 describe("ink402 x402 API flow", () => {
   it("completes 402 challenge -> signed unlock -> entitlement reuse -> replay block -> autograph verify", async () => {
-    const app = createApp({ mode: "simulated" });
+    const app = createNodeApp("simulated");
 
     // 1. Provision an ephemeral Testnet demo wallet (5.00 USDC)
     const demoRes = await app.request("/api/demo/account", { method: "POST" });
@@ -102,7 +102,7 @@ describe("ink402 x402 API flow", () => {
   });
 
   it("allows creators to publish a new paywalled item with Dutch auction pricing", async () => {
-    const app = createApp({ mode: "simulated" });
+    const app = createNodeApp("simulated");
     const form = new FormData();
     form.append("title", "Secret Sourdough Crumb Formula");
     form.append("creatorName", "Baker Alex");
@@ -131,7 +131,7 @@ describe("ink402 x402 API flow", () => {
   });
 
   it("attests @handle cryptographically and resolves bidirectionally (@handle <-> wallet)", async () => {
-    const app = createApp({ mode: "simulated" });
+    const app = createNodeApp("simulated");
     const signer = new SessionKeySigner();
     const walletAddress = await signer.getAddress();
 

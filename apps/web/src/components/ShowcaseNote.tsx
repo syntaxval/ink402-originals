@@ -8,9 +8,9 @@ export function ShowcaseNote() {
       <FlaskConical className="h-3.5 w-3.5 shrink-0 text-amber-400" />
       <p>
         <strong className="font-semibold text-slate-200">
-          ink402 originals, a demo in your browser.
+          ink402 originals, live on Stellar testnet.
         </strong>{" "}
-        The accounts and the money are pretend. The hidden signatures are real.
+        Accounts, payments and signatures are real. The money is test money, worth nothing.
       </p>
       <a
         href={SOURCE_URL}

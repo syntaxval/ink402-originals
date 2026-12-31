@@ -32,7 +32,7 @@
 </p>
 
 > [!WARNING]
-> This is an experiment with play money. Nobody outside the project has reviewed the contracts. Don't put the API on the internet: some of its routes don't check who is asking, and its secrets have public default values. The demo doesn't use the API.
+> This is an experiment with test money. Nobody outside the project has reviewed the contracts. Don't put the full app on the internet: some of its routes don't check who is asking, and its secrets have public default values. The demo runs a stricter version of the same server.
 
 ## What it does
 
@@ -45,27 +45,25 @@
 
 ## Try it
 
-The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev). It's a static site, and the part that would be a server runs inside your browser. The accounts and the money are pretend, and the signatures are real.
+The demo is at [ink402-originals.pages.dev](https://ink402-originals.pages.dev). It runs on Stellar's test network. A tap on Touch ID creates an account there, with 500 test dollars in it. Every purchase, bid and refund is a transaction that you can look up, and it takes about five seconds because it waits for the next ledger. The money is worth nothing.
 
-To run it yourself:
-
-```bash
-pnpm install
-pnpm --filter @ink402/web dev:showcase
-```
+- **Touch ID** is the key to your account. There is no password.
+- **12 words** bring the account back if you lose the device. You can also add a second device with a QR code.
+- **A Ledger** works in Chrome and Edge. It can pay, and it can give an AI agent a budget.
+- **An auction** starts every ten minutes. If somebody outbids you, the contract sends your money back in the same transaction.
 
 <p align="center">
   <img src="docs/images/shop.webp" alt="The shop with a film, a folded recipe and a blurred photo of the Matterhorn." width="100%">
   <br><sub>The recipe is a sheet of paper, folded like a letter. It opens when you do.</sub>
 </p>
 
-Then play detective. Alice, Bob and Carol each bought a copy, and one of them puts theirs online. You guess who. The file knows.
+Then play detective. Alice, Bob and Carol are made up, but their copies are signed like all others. One of them puts theirs online. You guess who. The file knows.
 
 <p align="center">
   <img src="docs/images/leak.webp" alt="A cropped and compressed recipe is traced back to Bob." width="100%">
 </p>
 
-You can also buy a copy, crop it, save it as a JPEG and drop it into Studio, under Verify Leak. It should say "You". Or sell a photo of your own. It stays in your browser.
+You can also buy a copy, crop it, save it as a JPEG and drop it into Studio, under Verify Leak. It should name your account and link to the payment. Or sell a photo of your own. The payment is real, but only you see the offer, and the photo stays in your browser.
 
 ## Autographs
 
@@ -105,7 +103,7 @@ I measured this with the files in the demo. Other files can do better or worse.
 - **It doesn't stop copying.** It only tells you whose copy it was.
 - **It isn't proof.** A file can be stolen from an honest buyer. Take a match as a strong hint.
 - **It can be removed.** Somebody who knows how the mark works can wash it out, and two buyers who compare their copies can see where they differ.
-- **The demo gives its originals away.** A static site has no secrets, so the unsigned files are in this repository. In the full app they stay on the server.
+- **The demo gives its originals away.** Its server is too small to sign films, so your browser signs your copy, and it needs the unsigned file for that. In the full app the originals stay on the server.
 
 ## How it works
 
@@ -130,7 +128,7 @@ sequenceDiagram
 
 A leaked file goes the other way. The service reads the ID, and the server finds the purchase and its payment on Stellar.
 
-The picture reader exists twice, in [Python](services/autograph/watermark.py) for the server and in [TypeScript](apps/web/src/showcase/watermark.ts) for the demo. Each can read what the other wrote.
+The picture reader exists twice, in [Python](services/autograph/watermark.py) for the full app and in [TypeScript](apps/web/src/showcase/watermark.ts) for the demo. Each can read what the other wrote.
 
 ## Run the full app
 
@@ -146,19 +144,35 @@ Open http://localhost:5173. `pnpm dev` uses Stellar's test network instead. With
 
 `pnpm test`, `pnpm typecheck`, `pnpm lint` and `pnpm build` do what they say. `cargo test` in `contracts` tests the contracts, and `uv run pytest` in `services/autograph` tests the signatures.
 
+### Run the demo
+
+The demo is one Cloudflare Worker with a Durable Object, and a website in front of it. You also need the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) and Rust, once, to build the contracts.
+
+```bash
+(cd contracts && stellar contract build)
+pnpm --filter @ink402/api set-up:demo local   # makes accounts and contracts on testnet
+pnpm --filter @ink402/api dev:demo            # in one terminal
+pnpm --filter @ink402/web dev:showcase        # in another
+```
+
+The keys are saved in `~/.ink402-originals`, outside the project. `pnpm --filter @ink402/api check:demo` plays a few visitors against the running server. They create accounts, pay, bid, lose a device and try to cheat, all on testnet, in about a minute.
+
 ### Put the demo online
 
-It fits in Cloudflare's free plan, as a Pages project without functions.
+It fits in Cloudflare's free plan. Deploy the server first, because the website connects to it:
 
-| Setting              | Value                                                      |
-| :------------------- | :--------------------------------------------------------- |
-| Build command        | `pnpm install && pnpm --filter @ink402/web build:showcase` |
-| Output directory     | `apps/web/dist`                                            |
-| Environment variable | `NODE_VERSION=24`                                          |
+```bash
+pnpm --filter @ink402/api set-up:demo production
+pnpm --filter @ink402/api ship:demo
+pnpm --filter @ink402/web build:showcase
+cd apps/web && pnpm --filter @ink402/api exec wrangler --cwd "$PWD" pages deploy
+```
+
+Stellar resets the test network about four times a year. Delete `~/.ink402-originals/production.*` then, and run all four again. Passkeys belong to one domain, so accounts don't move with you to another one.
 
 ### Sell something else
 
-The items are in [catalog.ts](apps/web/src/showcase/catalog.ts). This puts your own photo in the shop and removes its metadata, including the place where you took it:
+The items are in [shop.ts](apps/api/src/cloudflare/shop.ts). This puts your own photo in the shop and removes its metadata, including the place where you took it:
 
 ```bash
 cd apps/web
@@ -177,7 +191,7 @@ The recipe, the film and the pictures on this page are drawn in code. [apps/web/
 | [`contracts/budget-vault`](contracts/budget-vault)       | A budget for an agent, with a total and a limit per payment  |
 | [`contracts/auction`](contracts/auction)                 | Auctions that return the money of whoever was outbid         |
 | [`apps/web`](apps/web)                                   | The shop and the demo. React, Vite, Tailwind                 |
-| [`apps/api`](apps/api)                                   | The server. Hono, Drizzle, PostgreSQL                        |
+| [`apps/api`](apps/api)                                   | The server. Hono, with PostgreSQL or as a Cloudflare Worker  |
 | [`apps/mcp`](apps/mcp)                                   | Lets an AI agent search, buy and check its budget            |
 | [`packages/signers`](packages/signers)                   | Passkeys, Ledger and session keys                            |
 | [`packages/shared`](packages/shared)                     | Types and prices                                             |

@@ -9,8 +9,8 @@ import { SHOWCASE } from "./showcase/mode.js";
 globalThis.Buffer = Buffer;
 
 if (SHOWCASE) {
-  const { startShowcase } = await import("./showcase/server.js");
-  startShowcase();
+  const { signInBrowser } = await import("./showcase/signing.js");
+  signInBrowser();
 }
 
 const queryClient = new QueryClient();

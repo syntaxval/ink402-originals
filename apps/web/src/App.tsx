@@ -35,6 +35,7 @@ import {
 } from "./lib/format.js";
 import { usePersistedState } from "./lib/use-persisted-state.js";
 import {
+  entitlementKey,
   hydrateWalletState,
   type PersistedLedgerMeta,
   persistLedgerMeta,
@@ -104,9 +105,7 @@ export function App() {
     initialWalletState.passkeyWallet,
   );
   const [passkeySupported, setPasskeySupported] = useState(
-    () =>
-      SHOWCASE ||
-      (typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined"),
+    () => typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined",
   );
   const [viewerTarget, setViewerTarget] = useState<{
     item: CatalogItemPreview;
@@ -214,6 +213,8 @@ export function App() {
     initialWalletState.entitlements,
   );
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
+  // Owned, but the server wants a signature first, for example on a new device
+  const [lockedSlugs, setLockedSlugs] = useState<ReadonlySet<string>>(new Set());
   const [unlockingSlug, setUnlockingSlug] = useState<string | null>(null);
   const [unlockStage, setUnlockStage] = useState<UnlockStage | null>(null);
   const [safeCreationStage, setSafeCreationStage] = useState<SafeCreationStage | null>(null);
@@ -224,7 +225,7 @@ export function App() {
   const [traces, setTraces] = useState<HttpTraceEntry[]>([]);
 
   const probeLedgerHardware = useCallback(async () => {
-    if (SHOWCASE || ledgerProbeInFlight.current) return;
+    if (ledgerProbeInFlight.current) return;
     ledgerProbeInFlight.current = true;
     setIsProbingLedger(true);
     try {
@@ -306,9 +307,7 @@ export function App() {
 
   // Refine passkey platform-authenticator capability & refresh saved agent policy in background
   useEffect(() => {
-    if (!SHOWCASE) {
-      void checkPasskeySupport().then((caps) => setPasskeySupported(caps.supported));
-    }
+    void checkPasskeySupport().then((caps) => setPasskeySupported(caps.supported));
     if (initialWalletState.agentSession) {
       void fetchAgentBudget(initialWalletState.agentSession.agentAddress).then((pol) => {
         if (pol) setAgentPolicy(pol);
@@ -346,6 +345,9 @@ export function App() {
     queryKey: ["catalog", activeAddress],
     queryFn: () => fetchCatalog(activeAddress ?? undefined),
     placeholderData: keepPreviousData,
+    // An auction ends without anybody clicking, and the next one starts
+    refetchInterval: ({ state }) =>
+      state.data?.some((item) => item.pricing.type === "english_auction") ? 30_000 : false,
   });
 
   const splitterQuery = useQuery({
@@ -379,10 +381,14 @@ export function App() {
     );
     if (auctionItems.length === 0) return;
     const refresh = () => {
+      if (document.hidden) return;
       for (const item of auctionItems) {
         void fetchEnglishAuction(item.slug).then((state) => {
           if (state) {
             setAuctionMap((prev) => ({ ...prev, [item.slug]: state }));
+            if (state.settled && state.highestBidder === activeAddress && !item.unlocked) {
+              void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+            }
           }
         });
       }
@@ -390,12 +396,13 @@ export function App() {
     refresh();
     const id = setInterval(refresh, 6000);
     return () => clearInterval(id);
-  }, [catalogQuery.data]);
+  }, [catalogQuery.data, activeAddress, queryClient]);
 
   // Reset in-memory unlocked content whenever the active wallet changes
   useEffect(() => {
     void activeAddress;
     setUnlockedMap({});
+    setLockedSlugs(new Set());
   }, [activeAddress]);
 
   // Auto-load owned items for the currently active wallet (zero clicks!)
@@ -404,17 +411,22 @@ export function App() {
     let cancelled = false;
     for (const item of catalogQuery.data) {
       if (!item.unlocked || unlockedMap[item.slug] || item.accessMode !== "unlock_once") continue;
+      if (lockedSlugs.has(item.slug)) continue;
       const headers: Record<string, string> = {
         "X-Payer-Address": activeAddress,
       };
-      const token = entitlements[item.slug];
+      const token = entitlements[entitlementKey(activeAddress, item.slug)];
       if (token) {
         headers["X-Entitlement-Token"] = token;
       }
 
       void fetch(`/api/items/${encodeURIComponent(item.slug)}`, { headers })
         .then(async (res) => {
-          if (!res.ok || cancelled) return;
+          if (cancelled) return;
+          if (!res.ok) {
+            setLockedSlugs((prev) => new Set(prev).add(item.slug));
+            return;
+          }
           const data = (await res.json()) as UnlockResult;
           setUnlockedMap((prev) => (prev[item.slug] ? prev : { ...prev, [item.slug]: data }));
         })
@@ -425,7 +437,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [catalogQuery.data, activeAddress, entitlements, unlockedMap]);
+  }, [catalogQuery.data, activeAddress, entitlements, unlockedMap, lockedSlugs]);
 
   const connectLedgerMutation = useMutation({
     mutationFn: async () => {
@@ -553,9 +565,7 @@ export function App() {
           timestamp: new Date().toLocaleTimeString(),
           step: "POST /api/passkey/account",
           status: 201,
-          summary: SHOWCASE
-            ? `Made up an account with ${wallet.balanceUsdc} USDC of pretend money`
-            : `Deployed Soroban Passkey Smart Account ${wallet.contractId.slice(0, 8)}… (${wallet.balanceUsdc} USDC, secp256r1 __check_auth)`,
+          summary: `Deployed Soroban Passkey Smart Account ${wallet.contractId.slice(0, 8)}… (${wallet.balanceUsdc} USDC, secp256r1 __check_auth)`,
           explorerUrl: wallet.deployExplorerUrl ?? wallet.explorerUrl,
         },
         ...prev,
@@ -567,11 +577,7 @@ export function App() {
   const unlockMutation = useMutation({
     mutationFn: async (item: CatalogItemPreview) => {
       if (!signer || !activeAddress) {
-        throw new Error(
-          SHOWCASE
-            ? "Start with a demo account first. It takes a second."
-            : "Connect a Touch ID, Ledger, or AI Agent account first.",
-        );
+        throw new Error("Connect a Touch ID, Ledger, or AI Agent account first.");
       }
       setUnlockingSlug(item.slug);
       setUnlockStage("preparing");
@@ -581,7 +587,9 @@ export function App() {
           slug: item.slug,
           signer,
           signerMode: activeSignerMode,
-          existingEntitlementToken: item.unlocked ? entitlements[item.slug] : undefined,
+          existingEntitlementToken: item.unlocked
+            ? entitlements[entitlementKey(activeAddress, item.slug)]
+            : undefined,
           knownOwned: item.unlocked,
           tipUsdc: selectedTip,
           onStage: (stage) => setUnlockStage(stage),
@@ -615,9 +623,14 @@ export function App() {
         queryClient.setQueryData(["wallet-balance", balanceMode, balanceAddress], latestBalance);
       }
       setUnlockedMap((prev) => ({ ...prev, [slug]: result }));
+      // Signed in now, so the other items of this account open too
+      setLockedSlugs(new Set());
       if (result.entitlementToken) {
         setEntitlements((prev) => {
-          const next = { ...prev, [slug]: result.entitlementToken as string };
+          const next = {
+            ...prev,
+            [entitlementKey(balanceAddress, slug)]: result.entitlementToken as string,
+          };
           localStorage.setItem(STORAGE_KEYS.entitlements, JSON.stringify(next));
           return next;
         });
@@ -626,7 +639,12 @@ export function App() {
       void queryClient.invalidateQueries({ queryKey: ["studio-items"] });
       void queryClient.invalidateQueries({ queryKey: ["splitter-status"] });
     },
-    onError: (err) => setErrorBanner(err.message),
+    onError: (err) => {
+      setErrorBanner(err.message);
+      // The payment may have gone through even if the copy didn't arrive
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["wallet-balance"] });
+    },
   });
 
   const bidMutation = useMutation({
@@ -693,10 +711,14 @@ export function App() {
       if (refreshed) {
         setAuctionMap((prev) => ({ ...prev, [item.slug]: refreshed }));
       }
-      if (res.entitlementToken && res.settled.winner === activeAddress) {
+      const { winner } = res.settled;
+      if (res.entitlementToken && winner) {
         setEntitlements((prev) => {
-          const next = { ...prev, [item.slug]: res.entitlementToken as string };
-          localStorage.setItem("ink402_entitlements", JSON.stringify(next));
+          const next = {
+            ...prev,
+            [entitlementKey(winner, item.slug)]: res.entitlementToken as string,
+          };
+          localStorage.setItem(STORAGE_KEYS.entitlements, JSON.stringify(next));
           return next;
         });
       }
@@ -713,6 +735,7 @@ export function App() {
         },
         ...prev,
       ]);
+      void queryClient.invalidateQueries({ queryKey: ["wallet-balance"] });
       void queryClient.invalidateQueries({ queryKey: ["catalog"] });
       void queryClient.invalidateQueries({ queryKey: ["studio-items"] });
     },
@@ -773,7 +796,7 @@ export function App() {
   const activeWalletSummary = useMemo<ActiveWalletSummary | null>(() => {
     if (activeWalletMode === "passkey" && passkeyWallet) {
       return {
-        label: SHOWCASE ? "Demo account" : "Touch ID",
+        label: "Touch ID",
         shortAddress: `${passkeyWallet.contractId.slice(0, 5)}…${passkeyWallet.contractId.slice(-4)}`,
         balance: liveBalanceUsdc,
         accent: "amber",
@@ -1061,6 +1084,7 @@ export function App() {
                       key={item.id}
                       item={item}
                       unlocked={unlockedMap[item.slug]}
+                      needsSignIn={lockedSlugs.has(item.slug)}
                       auction={auctionMap[item.slug]}
                       activeAddress={activeAddress}
                       nowMs={nowMs}

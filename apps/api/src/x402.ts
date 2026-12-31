@@ -1,7 +1,4 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   calculateCurrentPriceUsdc,
   getStellarExplorerTxUrl,
@@ -13,16 +10,10 @@ import {
   usdcToAtomicUnits,
 } from "@ink402/shared";
 import { verifyEd25519AuthEntrySignature } from "@ink402/signers";
-import {
-  stampAudioWithSidecar,
-  stampImageWithSidecar,
-  stitchVideoAbWithSidecar,
-} from "./autograph-client.js";
-import type { SeededCatalogItem } from "./catalog.js";
+import type { Stamp } from "./platform.js";
+import type { SeededCatalogItem } from "./store.js";
 
-const ENTITLEMENT_SECRET = process.env.ENTITLEMENT_SECRET ?? "ink402-dev-entitlement-secret";
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const AUTOGRAPH_CACHE_DIR = join(__dirname, "../../../.data/autographs");
+const entitlementSecret = () => process.env.ENTITLEMENT_SECRET ?? "ink402-dev-entitlement-secret";
 
 export interface AutographRecord {
   autographId: string;
@@ -125,7 +116,7 @@ export function createEntitlementToken(itemSlug: string, buyerAddress: string): 
   const payload = Buffer.from(JSON.stringify({ itemSlug, buyerAddress }), "utf8").toString(
     "base64url",
   );
-  const sig = createHmac("sha256", ENTITLEMENT_SECRET).update(payload).digest("base64url");
+  const sig = createHmac("sha256", entitlementSecret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
@@ -137,7 +128,7 @@ export function verifyEntitlementToken(
   const [payload, sig] = parts;
   if (!payload || !sig) return null;
 
-  const expected = createHmac("sha256", ENTITLEMENT_SECRET).update(payload).digest("base64url");
+  const expected = createHmac("sha256", entitlementSecret()).update(payload).digest("base64url");
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expected);
   if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) {
@@ -192,106 +183,12 @@ export function stampContentWithAutograph(
   return { stampedContent, autographId, autographedSha256 };
 }
 
-export async function stampContentWithAutographAsync(
-  item: SeededCatalogItem,
-  buyerAddress: string,
-  txHash: string,
-  fixedAutographId?: string,
-): Promise<{
-  stampedContent: string;
-  autographId: string;
-  autographedSha256: string;
-  psnrDb?: number;
-  stitchMs?: number;
-  variantSequence?: string;
-}> {
-  const autographId = fixedAutographId ?? randomBytes(8).toString("hex");
-
-  // 1. 64-bit A/B Pre-Segmented Video: instant `-c copy` re-stitching + disk cache!
-  if (item.kind === "video" && item.autographTier === "perceptual") {
-    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.mp4`);
-    if (fixedAutographId && existsSync(cachePath)) {
-      const cachedBytes = readFileSync(cachePath);
-      return {
-        stampedContent: `data:video/mp4;base64,${cachedBytes.toString("base64")}`,
-        autographId,
-        autographedSha256: createHash("sha256").update(cachedBytes).digest("hex"),
-      };
-    }
-
-    const res = await stitchVideoAbWithSidecar(item.slug, autographId);
-    mkdirSync(AUTOGRAPH_CACHE_DIR, { recursive: true });
-    writeFileSync(cachePath, Buffer.from(res.videoBase64, "base64"));
-    return {
-      stampedContent: `data:${res.mimeType};base64,${res.videoBase64}`,
-      autographId: res.autographId,
-      autographedSha256: res.autographedSha256,
-      stitchMs: res.stitchMs,
-      variantSequence: res.variantSequence,
-    };
-  }
-
-  // 2. 64-bit FFT Perceptual Audio Watermarking (compact .m4a AAC 192k) + disk cache!
-  if (item.kind === "audio" && item.binaryMaster && item.autographTier === "perceptual") {
-    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.m4a`);
-    if (fixedAutographId && existsSync(cachePath)) {
-      const cachedBytes = readFileSync(cachePath);
-      return {
-        stampedContent: `data:audio/mp4;base64,${cachedBytes.toString("base64")}`,
-        autographId,
-        autographedSha256: createHash("sha256").update(cachedBytes).digest("hex"),
-      };
-    }
-
-    const res = await stampAudioWithSidecar(item.binaryMaster, "master.bin", autographId);
-    mkdirSync(AUTOGRAPH_CACHE_DIR, { recursive: true });
-    writeFileSync(cachePath, Buffer.from(res.audioBase64, "base64"));
-    return {
-      stampedContent: `data:${res.mimeType};base64,${res.audioBase64}`,
-      autographId: res.autographId,
-      autographedSha256: res.autographedSha256,
-    };
-  }
-
-  // 3. 64-bit DCT Perceptual Image Watermarking + disk cache!
-  if (item.binaryMaster && item.autographTier === "perceptual") {
-    const cachePath = join(AUTOGRAPH_CACHE_DIR, `${autographId}.png`);
-    if (fixedAutographId && existsSync(cachePath)) {
-      const cachedBytes = readFileSync(cachePath);
-      return {
-        stampedContent: `data:image/png;base64,${cachedBytes.toString("base64")}`,
-        autographId,
-        autographedSha256: createHash("sha256").update(cachedBytes).digest("hex"),
-      };
-    }
-
-    try {
-      const res = await stampImageWithSidecar(item.binaryMaster, autographId);
-      mkdirSync(AUTOGRAPH_CACHE_DIR, { recursive: true });
-      writeFileSync(cachePath, Buffer.from(res.imageBase64, "base64"));
-      return {
-        stampedContent: `data:${res.mimeType};base64,${res.imageBase64}`,
-        autographId: res.autographId,
-        autographedSha256: res.autographedSha256,
-        psnrDb: res.psnrDb,
-      };
-    } catch (err) {
-      console.warn(
-        "[ink402-api] Autograph sidecar unavailable; falling back to unwatermarked master:",
-        err instanceof Error ? err.message : err,
-      );
-    }
-  }
-
-  return stampContentWithAutograph(item, buyerAddress, txHash, autographId);
-}
-
 export async function verifyPaymentHeaderAndSettle(params: {
   rawPaymentHeader: string;
   item: SeededCatalogItem;
   usedNonces: Set<string>;
   demoWallets: Map<string, DemoWalletState>;
-  useSidecar?: boolean;
+  stamp?: Stamp;
 }): Promise<
   | { ok: true; receipt: PaymentReceipt; stampedContent: string; autograph: AutographRecord }
   | { ok: false; status: 400 | 402 | 409; error: string }
@@ -374,8 +271,8 @@ export async function verifyPaymentHeaderAndSettle(params: {
     .update(`${sigPayload.authEntryHash}:${sigPayload.nonce}:${Date.now()}`)
     .digest("hex");
 
-  const { stampedContent, autographId, autographedSha256 } = params.useSidecar
-    ? await stampContentWithAutographAsync(params.item, sigPayload.payer, txHash)
+  const { stampedContent, autographId, autographedSha256 } = params.stamp
+    ? await params.stamp(params.item, sigPayload.payer, txHash)
     : stampContentWithAutograph(params.item, sigPayload.payer, txHash);
 
   const settledAtIso = new Date().toISOString();
