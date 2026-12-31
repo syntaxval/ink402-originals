@@ -1,0 +1,171 @@
+apps/web/wrangler.jsonc
+  s_73cb58f208b61f::t_5b52c228101b73 1-16
+apps/api/src/node-app.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-18
+pnpm-workspace.yaml
+  s_73cb58f208b61f::t_3164db670f19cc 6-7
+apps/api/src/catalog.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 5
+apps/api/src/x402.ts
+  s_73cb58f208b61f::t_3164db670f19cc 16,119,131
+  s_73cb58f208b61f::t_cd4fd3a96f1196 13-14,191,274-275
+apps/api/src/scripts/wipe-drops.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 16
+apps/web/src/showcase/LeakGame.tsx
+  s_73cb58f208b61f::t_5b52c228101b73 5-7,10-27,37-45,74-75
+apps/web/src/components/CreatorStudio.tsx
+  s_73cb58f208b61f::t_b44811e8367cb7 151
+  s_73cb58f208b61f::t_bef4866e939061 919-920
+apps/api/src/stamping.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-108
+README.md
+  s_73cb58f208b61f::t_0353d777eccd7b 35,48,50-53,60,66,106,131,147-159,162-169,171,175,194
+apps/web/src/showcase/mode.ts
+  s_73cb58f208b61f::t_5b52c228101b73 1
+apps/api/src/routes/passkey.ts
+  s_73cb58f208b61f::t_82123b33d797cc 3,56,203-204
+apps/web/src/showcase/own-photos.ts
+  s_73cb58f208b61f::t_5b52c228101b73 1-47
+apps/api/src/app.test.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 4,9,105,134
+apps/web/src/lib/wallet-storage.ts
+  s_73cb58f208b61f::t_b44811e8367cb7 52-57,60-62,117-124
+apps/api/src/scripts/deploy-budget-vault.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 6
+apps/api/src/routes/studio.ts
+  s_73cb58f208b61f::t_82123b33d797cc 2-3,5-9,17,19,31-57,69
+apps/api/src/routes/verify.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-81
+apps/api/src/worker.ts
+  s_73cb58f208b61f::t_3164db670f19cc 26-28
+  s_73cb58f208b61f::t_72ea1accb79b84 1-25,29-62
+apps/api/src/scripts/deploy-splitter.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 13
+apps/api/src/text-upload.ts
+  s_73cb58f208b61f::t_2c31373d47ea9d 13-14,18
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-12,15-17,19-22
+apps/api/src/cloudflare/limits.ts
+  s_73cb58f208b61f::t_72ea1accb79b84 1-101
+apps/api/wrangler.jsonc
+  s_73cb58f208b61f::t_72ea1accb79b84 1-13
+apps/web/functions/api/[[path]].ts
+  s_73cb58f208b61f::t_5b52c228101b73 1-15
+apps/web/src/components/ShowcaseNote.tsx
+  s_73cb58f208b61f::t_b44811e8367cb7 11,13
+apps/api/src/index.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 2,5
+apps/api/src/postgres-store.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-515
+apps/api/src/store.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 4-25
+apps/api/src/lib/session.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-48
+apps/api/src/cloudflare/sqlite-store.ts
+  s_73cb58f208b61f::t_3164db670f19cc 116-120,124,131
+  s_73cb58f208b61f::t_72ea1accb79b84 1-115,121-123,125-130,132-294
+apps/api/tsconfig.json
+  s_73cb58f208b61f::t_3164db670f19cc 4-5
+apps/api/src/cloudflare/platform.ts
+  s_73cb58f208b61f::t_72ea1accb79b84 1-116
+apps/web/.env.showcase
+  s_73cb58f208b61f::t_5b52c228101b73 1
+apps/api/src/cloudflare/shop.ts
+  s_73cb58f208b61f::t_72ea1accb79b84 1-123
+apps/api/src/platform.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-53
+apps/api/src/cloudflare/config.ts
+  s_73cb58f208b61f::t_72ea1accb79b84 1-60
+apps/web/src/components/DiscoverHero.tsx
+  s_73cb58f208b61f::t_b44811e8367cb7 67,95
+  s_73cb58f208b61f::t_dea720a102c6d9 94
+  s_73cb58f208b61f::t_bef4866e939061 81
+apps/web/src/components/Navbar.tsx
+  s_73cb58f208b61f::t_b44811e8367cb7 277,287
+  s_73cb58f208b61f::t_bef4866e939061 310-319,322,324,327,329-373,375-389,393,396,398-421,423-425,427-488
+apps/api/src/app.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1,17,20-21,29-30,43-46,58-68,70,87-90,117,122,131,158-159,249,283-286,435,437-452,475-487,516,538,542-543,546-556,561,566,568,572,574,579,609,630,654,714,723,741-745,771-773,802,804,820,831,859
+apps/web/src/components/CatalogCard.tsx
+  s_73cb58f208b61f::t_b44811e8367cb7 44-46,50,71,379,399
+  s_73cb58f208b61f::t_a5ab441d4b4acc 26-27
+apps/api/src/stellar-testnet.ts
+  s_73cb58f208b61f::t_123505523f5526 308,930-941
+  s_73cb58f208b61f::t_df44236bddf40b 943,1696
+  s_73cb58f208b61f::t_d33b643c9263f7 10,15,45-78,307,309-311,314,317-402,428-430,465,507-508,555-575,607,682-693,699,706,723,753-758,760,764,786-790,914-916,919,979-981,983,992-994,1004-1010,1012-1015,1034,1046-1050,1060,1131,1178,1251,1354,1384-1389,1391-1392,1401,1421-1425,1478-1479,1585-1593,1596-1597,1602-1604,1606,1611-1613,1618,1701-1707,1710,1716-1728,1735-1740,1745-1746,1748-1750,1773,1789,1838,1861-1865,1978-1983,1991-1993,2009,2082,2196-2201,2207-2222,2252-2257,2298-2306,2331,2340-2344,2405,2483,2552,2555
+  s_73cb58f208b61f::t_cd4fd3a96f1196 907-913
+  s_73cb58f208b61f::t_f79ce891267c77 1011,1355-1359,1480-1484
+.gitignore
+  s_73cb58f208b61f::t_3164db670f19cc 32-34
+apps/web/src/components/AccountModal.tsx
+  s_73cb58f208b61f::t_bef4866e939061 20,232-247
+  s_73cb58f208b61f::t_a5ab441d4b4acc 231,249
+apps/api/package.json
+  s_73cb58f208b61f::t_3164db670f19cc 9-10,16-17
+  s_73cb58f208b61f::t_1e20e416afe88a 18
+  s_73cb58f208b61f::t_4057360ce740ed 35-37
+  s_73cb58f208b61f::t_437b330100dec0 19
+apps/api/src/routes/auctions.ts
+  s_73cb58f208b61f::t_82123b33d797cc 3-4,6-48,56,58,148-151,153-154,171
+apps/api/src/cloudflare/demo.test.ts
+  s_73cb58f208b61f::t_ae1b522cb55529 1-64,67-92,103-130
+  s_73cb58f208b61f::t_4c113135460eb0 93-102
+  s_73cb58f208b61f::t_a52334083f603d 65-66
+apps/web/src/main.tsx
+  s_73cb58f208b61f::t_5b52c228101b73 12-13
+apps/api/src/scripts/check-demo.ts
+  s_73cb58f208b61f::t_1e20e416afe88a 1-386
+apps/api/src/cloudflare/auction-house.ts
+  s_73cb58f208b61f::t_72ea1accb79b84 1-101
+apps/api/src/scripts/deploy-auction.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 6
+apps/api/src/node-platform.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-89
+apps/web/src/showcase/regulars.ts
+  s_73cb58f208b61f::t_5b52c228101b73 1-21
+apps/web/src/lib/x402-client.ts
+  s_73cb58f208b61f::t_b44811e8367cb7 341-346,1056-1075,1152-1173
+apps/api/src/scripts/upload-passkey-wasm.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 6
+apps/api/src/routes/accounts.ts
+  s_73cb58f208b61f::t_82123b33d797cc 4,6-7,14-19,96,98,109-116,118-119,122-123,125-137,139-155,224,253-254,263-264,279-281,283,288,292-299,312-331,335-344,382-383,396,406
+  s_73cb58f208b61f::t_123505523f5526 1,41,47,68-71,138
+apps/web/src/showcase/signing.ts
+  s_73cb58f208b61f::t_5b52c228101b73 1-199,203-250
+  s_73cb58f208b61f::t_b44811e8367cb7 200-202
+apps/web/src/lib/wallet-storage.test.ts
+  s_73cb58f208b61f::t_b44811e8367cb7 98-107
+apps/web/src/showcase/video.ts
+  s_73cb58f208b61f::t_bef4866e939061 78
+  s_73cb58f208b61f::t_5b52c228101b73 72-73,76-77,79-90,93,131-132,145,166
+apps/api/src/memory-store.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1-200
+apps/web/src/showcase/video.test.ts
+  s_73cb58f208b61f::t_5b52c228101b73 3,6,39-40,46
+apps/api/src/scripts/seed-demo.ts
+  s_73cb58f208b61f::t_cd4fd3a96f1196 1
+apps/api/src/scripts/set-up-demo.ts
+  s_73cb58f208b61f::t_3164db670f19cc 1-182
+apps/web/src/App.tsx
+  s_73cb58f208b61f::t_b44811e8367cb7 38,108,216-217,228,310,348-350,384,405,414,418,425-429,440,568,580,590-592,630-633,642-647,714-715,717-721,799
+  s_73cb58f208b61f::t_c4a203573484f1 626-627
+  s_73cb58f208b61f::t_2c31373d47ea9d 738
+  s_73cb58f208b61f::t_b59fa31f285b35 389-391,399
+  s_73cb58f208b61f::t_a5ab441d4b4acc 1087
+pnpm-lock.yaml
+  s_73cb58f208b61f::t_da369e769ba729 40,49,52,63-65,69-71,83,101,135,156,315-376,380-382,850-1011,1028-1030,1067-1075,1209-1215,1368-1376,1516-1519,1561-1564,1601-1603,1607-1610,1731-1733,1982-1985,2103-2111,2185-2187,2191-2193,2288-2292,2307-2315,2370-2373,2397-2399,2424-2430,2553-2562,2582-2593,2608-2613,2619-2621,2637,2642,2646,2650,2675,2677,2682,2684-2685,2687,2708,2710,2713,2715,2724,2732,2784-2823,2826-2830,3071-3176,3196-3201,3211-3212,3241-3252,3335-3338,3341,3348,3484,3486-3498,3551,3553,3569,3571,3598,3600,3602,3614,3618,3661-3662,3693-3694,3708,3711-3712,3722-3723,3726-3727,3735,3737,3759-3760,3885,3887-3888,3893,3896,3901,3906,3917-3919,3938,3940,3954,3956,4025,4027-4028,4072-4073,4157-4172,4231-4232,4235-4236,4319,4321,4335-4337,4339,4353,4358,4366-4398,4458-4459,4475-4477,4498-4503,4575-4606,4617-4618,4642-4654,4659-4660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6b1c636953ef2e81ca52b34f4d9a7fef3ab8e698",
+  "prompts": {},
+  "sessions": {
+    "s_73cb58f208b61f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f122697-fd02-48ad-a555-80d30b038155",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "syntaxval <29269124+syntaxval@users.noreply.github.com>"
+    }
+  }
+}
